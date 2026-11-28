@@ -35,7 +35,7 @@
               {
                 "type": "named",
                 "data": {
-                  "name": "feedFuel"
+                  "name": "shuffleFeed"
                 }
               }
             ]
@@ -109,7 +109,7 @@
               {
                 "type": "named",
                 "data": {
-                  "name": "feedFuel"
+                  "name": "shuffleFeed"
                 }
               },
               {

@@ -162,7 +162,7 @@ public class RobotContainer {
     NamedCommands.registerCommand("feedFuel", m_indexerSystem.feedFuel());
     NamedCommands.registerCommand("storeFuel", m_indexerSystem.storeFuel());
     NamedCommands.registerCommand("aimAndShoot", m_shooterSystem.aimAndShoot());
-    NamedCommands.registerCommand("shuffleHopper", m_intakeSystem.getShuffleCommand());
+    NamedCommands.registerCommand("shuffleFeed", shuffleAndFeedFuel());
 
     autoChooser = AutoBuilder.buildAutoChooser();
     SmartDashboard.putData("Auto Chooser", autoChooser);
@@ -173,6 +173,12 @@ public class RobotContainer {
 
   public Command setFlywheelDefaultSpeed() {
     return m_shooterSystem.flywheelDefaultSpeed();
+  }
+
+  public Command shuffleAndFeedFuel() {
+    return Commands.parallel(
+        m_intakeSystem.getShuffleCommand().alongWith(m_indexerSystem.feedFuel()),
+        IntakeRollerSubsystem.getInstance().stop());
   }
 
   private void configureBindings() {
@@ -256,12 +262,7 @@ public class RobotContainer {
         .and(manualShootTrigger)
         .and(shootTrigger.negate())
         .onTrue(m_shooterSystem.manualAimAndShoot()) // Aim and shoot
-        .onTrue(
-            Commands.parallel(
-                m_intakeSystem
-                    .getShuffleCommand()
-                    .alongWith(m_indexerSystem.feedFuel()), // Feed fuel to shooter
-                IntakeRollerSubsystem.getInstance().stop()))
+        .onTrue(shuffleAndFeedFuel())
         .whileTrue(driveSlowFieldOrientedAngularVelocity);
 
     // Intake button is pressed, but manual shoot button is not pressed

@@ -74,19 +74,13 @@
                           {
                             "type": "named",
                             "data": {
-                              "name": "feedFuel"
+                              "name": "shuffleFeed"
                             }
                           },
                           {
                             "type": "named",
                             "data": {
                               "name": "aimAndShoot"
-                            }
-                          },
-                          {
-                            "type": "named",
-                            "data": {
-                              "name": "shuffleHopper"
                             }
                           }
                         ]
@@ -167,19 +161,13 @@
               {
                 "type": "named",
                 "data": {
-                  "name": "feedFuel"
-                }
-              },
-              {
-                "type": "named",
-                "data": {
                   "name": "aimAndShoot"
                 }
               },
               {
                 "type": "named",
                 "data": {
-                  "name": "shuffleHopper"
+                  "name": "shuffleFeed"
                 }
               }
             ]
