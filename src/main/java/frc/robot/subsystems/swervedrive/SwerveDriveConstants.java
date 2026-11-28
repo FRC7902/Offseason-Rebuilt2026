@@ -17,10 +17,10 @@ public final class SwerveDriveConstants {
 
   // Stick shaping, and speed fractions used while shooting at the hub or passing.
   public static final double DRIVER_TRANSLATION_STICK_CURVE_EXPONENT = 2.0;
-  public static final double SLOW_MODE_TRANSLATION_SCALE = 0.20;
-  public static final double SLOW_MODE_ROTATION_SCALE = 0.20;
-  public static final double PASSING_SLOW_MODE_TRANSLATION_SCALE = 0.40;
-  public static final double PASSING_SLOW_MODE_ROTATION_SCALE = 0.40;
+  public static final double SLOW_MODE_TRANSLATION_SCALE = 0.10;
+  public static final double SLOW_MODE_ROTATION_SCALE = 0.15;
+  public static final double PASSING_SLOW_MODE_TRANSLATION_SCALE = 0.20;
+  public static final double PASSING_SLOW_MODE_ROTATION_SCALE = 0.20;
 
   // Auto-aim tuning (currently unused).
   public static final double AUTO_AIM_VELOCITY_COMPENSATION_FACTOR = 1.2; // TODO
