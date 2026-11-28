@@ -575,18 +575,15 @@ public class SwerveDriveSubsystem extends SubsystemBase {
 
   private void addLimelightMeasurement(String limelightName) {
     PoseEstimate poseEstimate = LimelightHelpers.getBotPoseEstimate_wpiBlue(limelightName);
-    double minTagAmbiguity =
-        Arrays.stream(poseEstimate.rawFiducials)
-            .mapToDouble(fiducial -> fiducial.ambiguity)
-            .min()
-            .orElse(Double.POSITIVE_INFINITY);
+    // double minTagAmbiguity =
+    //     Arrays.stream(poseEstimate.rawFiducials)
+    //         .mapToDouble(fiducial -> fiducial.ambiguity)
+    //         .min()
+    //         .orElse(Double.POSITIVE_INFINITY);
 
-    // Reject long-range or ambiguous reads before fusing.
-    if (poseEstimate.avgTagDist < 4 && poseEstimate.tagCount > 1 && minTagAmbiguity < 0.2) {
-      double scalar = SwerveDriveConstants.BASE_STD_DEV * Math.pow(poseEstimate.avgTagDist, 2);
-      swerveDrive.setVisionMeasurementStdDevs(VecBuilder.fill(scalar, scalar, 9999999));
-      swerveDrive.addVisionMeasurement(poseEstimate.pose, poseEstimate.timestampSeconds);
-    }
+    double scalar = SwerveDriveConstants.BASE_STD_DEV * Math.pow(poseEstimate.avgTagDist, 2);
+    swerveDrive.setVisionMeasurementStdDevs(VecBuilder.fill(scalar, scalar, 9999999));
+    swerveDrive.addVisionMeasurement(poseEstimate.pose, poseEstimate.timestampSeconds);
   }
 
   @Override
