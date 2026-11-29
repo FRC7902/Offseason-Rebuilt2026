@@ -168,6 +168,21 @@ public class LaunchCalculator {
             ? getTurretAngleToPassingTarget(lookaheadRobotPose)
             : getTurretAngleToHub(lookaheadRobotPose));
 
+    // Empirical correction: subtract up to fudgeFactor degrees, scaled by the cosine of the
+    // robot-relative direction between target and turret.
+    Angle cosineFudgeFactor =
+        Degrees.of(
+            Math.cos(
+                    TurretSubsystem.getPose(currentPose)
+                        .getTranslation()
+                        .minus(target)
+                        .getAngle()
+                        .minus(robotAngle)
+                        .getRadians())
+                * LaunchConstants.fudgeFactor);
+
+    turretAngle = turretAngle.minus(cosineFudgeFactor);
+
     Angle hoodAngle =
         (passing
             ? Degrees.of(passingHoodAngleMap.get(lookaheadLauncherToTargetDistance))

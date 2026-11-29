@@ -24,6 +24,9 @@ public class LaunchConstants {
   // Scales the motion lead; 1.0 would apply the full theoretical amount.
   public static final double lookaheadMultiplier = 0.9;
 
+  // Maximum size, in degrees, of the empirical turret angle correction.
+  public static final double fudgeFactor = 7;
+
   // Hub shots: hood angle (degrees), flywheel speed (RPM), flight time (s).
   public static final InterpolatingDoubleTreeMap hoodAngleMap = new InterpolatingDoubleTreeMap();
   public static final InterpolatingDoubleTreeMap flywheelSpeedMap =
