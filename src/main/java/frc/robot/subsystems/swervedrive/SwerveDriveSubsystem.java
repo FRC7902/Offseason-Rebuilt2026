@@ -23,9 +23,12 @@ import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine.Config;
+import frc.robot.FieldConstants;
 import frc.robot.utils.LimelightHelpers;
 import frc.robot.utils.LimelightHelpers.PoseEstimate;
 import java.io.File;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
 import swervelib.SwerveController;
@@ -50,6 +53,9 @@ public class SwerveDriveSubsystem extends SubsystemBase {
   private static final String LIMELIGHT_B_NAME = "limelight-c";
   // Driver-selected speed mode.
   private boolean fastMode = false;
+
+  // Timestamp of the last frame fused from each camera, so a frame is only used once.
+  private final Map<String, Double> lastVisionTimestamps = new HashMap<>();
 
   /**
    * Initialize {@link SwerveDrive} with the directory provided.
@@ -597,26 +603,90 @@ public class SwerveDriveSubsystem extends SubsystemBase {
   }
 
   /**
-   * Adds one camera's pose estimate to odometry if it passes the quality filter: average tag
-   * distance under 6 m and at least one tag with ambiguity under 0.6.
+   * Adds one camera's pose estimate to odometry if it passes the quality filter:
    *
-   * <p>The frame timestamp is not checked, so the same frame can be added again on later loops.
+   * <ul>
+   *   <li>it is a new camera frame (each frame is only added once),
+   *   <li>at least one tag is visible and the pose is on the field,
+   *   <li>the robot is not spinning too fast,
+   *   <li>average tag distance under 6 m and at least one tag with ambiguity under 0.6,
+   *   <li>single-tag frames must also have low ambiguity and a heading that agrees with the gyro.
+   * </ul>
    */
   private void addLimelightMeasurement(String limelightName) {
     PoseEstimate poseEstimate = LimelightHelpers.getBotPoseEstimate_wpiBlue(limelightName);
-    // Lowest (best) ambiguity among the visible tags; infinity if none are visible.
-    double minTagAmbiguity = Double.POSITIVE_INFINITY;
-    for (LimelightHelpers.RawFiducial fiducial : poseEstimate.rawFiducials) {
-      minTagAmbiguity = Math.min(minTagAmbiguity, fiducial.ambiguity);
-    }
+    boolean accepted = isVisionEstimateUsable(limelightName, poseEstimate);
+    SmartDashboard.putBoolean("Vision/" + limelightName + "/accepted", accepted);
 
-    if (poseEstimate.avgTagDist < 6 && minTagAmbiguity < 0.6) {
+    if (accepted) {
       // Trust x / y less the farther away the tags are. The huge heading deviation makes odometry
       // effectively ignore the camera's rotation.
       double scalar = SwerveDriveConstants.BASE_STD_DEV * Math.pow(poseEstimate.avgTagDist, 2);
       swerveDrive.setVisionMeasurementStdDevs(VecBuilder.fill(scalar, scalar, 9999999));
       swerveDrive.addVisionMeasurement(poseEstimate.pose, poseEstimate.timestampSeconds);
     }
+  }
+
+  /**
+   * Quality filter for {@link #addLimelightMeasurement(String)}. Also remembers the frame timestamp
+   * so the same frame is never fused twice.
+   */
+  private boolean isVisionEstimateUsable(String limelightName, PoseEstimate poseEstimate) {
+    // No data from this camera yet (or it is unplugged).
+    if (poseEstimate == null
+        || poseEstimate.tagCount < 1
+        || poseEstimate.rawFiducials.length == 0) {
+      return false;
+    }
+
+    // The camera only publishes ~20-50 new frames a second, but this runs every loop. Without this
+    // check the same frame was added again and again, so odometry trusted it several times over.
+    // A camera that stops updating also keeps returning its last frame.
+    double lastTimestamp = lastVisionTimestamps.getOrDefault(limelightName, -1.0);
+    if (poseEstimate.timestampSeconds <= lastTimestamp) {
+      return false;
+    }
+    lastVisionTimestamps.put(limelightName, poseEstimate.timestampSeconds);
+
+    // A pose outside the field (or exactly 0, 0) is always wrong.
+    Pose2d visionPose = poseEstimate.pose;
+    double margin = SwerveDriveConstants.VISION_FIELD_MARGIN_METERS;
+    if (visionPose.getX() < -margin
+        || visionPose.getX() > FieldConstants.FIELD_LENGTH + margin
+        || visionPose.getY() < -margin
+        || visionPose.getY() > FieldConstants.FIELD_WIDTH + margin
+        || (visionPose.getX() == 0.0 && visionPose.getY() == 0.0)) {
+      return false;
+    }
+
+    // Spinning fast blurs the image and makes the frame timestamp matter a lot more.
+    if (Math.abs(getRobotVelocity().omegaRadiansPerSecond)
+        > SwerveDriveConstants.VISION_MAX_ANGULAR_VELOCITY_RAD_PER_SEC) {
+      return false;
+    }
+
+    // Lowest (best) ambiguity among the visible tags.
+    double minTagAmbiguity = Double.POSITIVE_INFINITY;
+    for (LimelightHelpers.RawFiducial fiducial : poseEstimate.rawFiducials) {
+      minTagAmbiguity = Math.min(minTagAmbiguity, fiducial.ambiguity);
+    }
+
+    if (poseEstimate.avgTagDist >= 6 || minTagAmbiguity >= 0.6) {
+      return false;
+    }
+
+    if (poseEstimate.tagCount == 1) {
+      // A single tag can "flip" to a mirror-image solution that is a meter or more off. Those
+      // flips have high ambiguity and a heading that disagrees with the gyro, so reject both.
+      double headingErrorDeg = Math.abs(visionPose.getRotation().minus(getHeading()).getDegrees());
+      SmartDashboard.putNumber("Vision/" + limelightName + "/headingError (deg)", headingErrorDeg);
+      if (minTagAmbiguity >= SwerveDriveConstants.VISION_SINGLE_TAG_MAX_AMBIGUITY
+          || headingErrorDeg > SwerveDriveConstants.VISION_SINGLE_TAG_MAX_HEADING_ERROR_DEG) {
+        return false;
+      }
+    }
+
+    return true;
   }
 
   @Override

@@ -46,4 +46,15 @@ public final class SwerveDriveConstants {
   // Vision trust: x / y standard deviation is this times the tag distance squared. Larger values
   // make odometry rely less on the camera.
   public static final double BASE_STD_DEV = 0.5;
+
+  // Vision filter limits (see SwerveDriveSubsystem.addLimelightMeasurement).
+  // TODO: tune on the robot. These are starting guesses; watch Vision/<camera>/accepted.
+  // Ignore camera frames while the robot turns faster than this (about 230 deg/s).
+  public static final double VISION_MAX_ANGULAR_VELOCITY_RAD_PER_SEC = 4.0;
+  // Single-tag frames need ambiguity below this (multi-tag frames still use 0.6).
+  public static final double VISION_SINGLE_TAG_MAX_AMBIGUITY = 0.3;
+  // Single-tag frames whose heading differs from the gyro by more than this are rejected.
+  public static final double VISION_SINGLE_TAG_MAX_HEADING_ERROR_DEG = 15.0;
+  // How far outside the field a vision pose may be before it is rejected.
+  public static final double VISION_FIELD_MARGIN_METERS = 0.5;
 }

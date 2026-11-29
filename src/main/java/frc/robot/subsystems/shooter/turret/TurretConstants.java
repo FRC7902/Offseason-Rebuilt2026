@@ -31,6 +31,10 @@ public class TurretConstants {
   public static final Angle MAX_ANGLE = WRAP_POINT.plus(THRESHOLD); // 175
   public static final Angle MIN_ANGLE = WRAP_POINT.minus(FULL_ROTATION).minus(THRESHOLD); // -205
 
+  // TODO: tune on the robot. When the turret is parked at a travel limit and the target is no
+  // more than this past the limit, hold at the limit instead of starting a full-turn spin.
+  public static final Angle WRAP_HYSTERESIS = Degrees.of(3);
+
   // Position for manual shots, and the starting driver trim.
   public static final Angle DEFAULT_ANGLE = Degrees.of(0);
   public static final Angle DEFAULT_OFFSET_ANGLE = Degrees.of(0);

@@ -35,6 +35,10 @@ public class Robot extends TimedRobot {
   public void robotPeriodic() {
     CommandScheduler.getInstance().run();
 
+    // Publish the aim point (robot pose after lead compensation) for AdvantageScope, on the real
+    // robot too, so aim jitter can be compared against the odometry pose.
+    LaunchCalculator.getInstance().publishLookaheadRobotPose();
+
     // The launch solution is cached for one loop so every consumer sees the same values. Clear it
     // so the next loop calculates a fresh one.
     LaunchCalculator.getInstance().clearLaunchingParameters();
@@ -132,6 +136,5 @@ public class Robot extends TimedRobot {
   public void simulationPeriodic() {
     m_robotContainer.publishComponentPoses();
     SmartDashboard.putBoolean("passing", LaunchCalculator.getInstance().getParameters().passing());
-    LaunchCalculator.getInstance().publishLookaheadRobotPose();
   }
 }

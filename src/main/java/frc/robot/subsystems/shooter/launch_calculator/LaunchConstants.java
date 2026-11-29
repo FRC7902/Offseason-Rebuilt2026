@@ -25,7 +25,12 @@ public class LaunchConstants {
   public static final double lookaheadMultiplier = 0.9;
 
   // Maximum size, in degrees, of the empirical turret angle correction.
+  // NOTE: this was tuned while the turret offset was (wrongly) applied twice. Re-check it.
   public static final double fudgeFactor = 7;
+
+  // TODO: tune on the robot. Hysteresis band (meters) around the hub line for switching between
+  // hub shots and passing, and around the field center line for choosing the passing target.
+  public static final double PASSING_SWITCH_HYSTERESIS_METERS = 0.25;
 
   // Hub shots: hood angle (degrees), flywheel speed (RPM), flight time (s).
   public static final InterpolatingDoubleTreeMap hoodAngleMap = new InterpolatingDoubleTreeMap();
