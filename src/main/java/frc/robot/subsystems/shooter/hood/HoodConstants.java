@@ -16,18 +16,25 @@ import yams.motorcontrollers.SmartMotorControllerConfig;
 import yams.motorcontrollers.SmartMotorControllerConfig.MotorMode;
 import yams.telemetry.SmartMotorControllerTelemetryConfig;
 
+/** Hardware IDs, limits and tuning for the shooter hood, which sets the launch angle. */
 public class HoodConstants {
 
   public static final DCMotor MOTOR = DCMotor.getKrakenX44Foc(1);
   public static final int CAN_ID = 0;
 
+  // Maximum error that still counts as on target.
   public static final Angle TOLERANCE = Degrees.of(1.0);
 
+  // Travel limits. MIN_ANGLE is also the lowered position used under the trench.
   public static final Angle MIN_ANGLE = Degrees.of(0);
   public static final Angle MAX_ANGLE = Degrees.of(24.3457);
 
   public static final Angle DEFAULT_ANGLE = Degrees.of(0);
 
+  /**
+   * Motor controller setup: control gains, gearing, current limits and telemetry. The "Sim" gains
+   * are used only in simulation.
+   */
   public static final SmartMotorControllerConfig SMC_CONFIG =
       new SmartMotorControllerConfig()
           .withClosedLoopController(160, 0, 0)
@@ -41,6 +48,8 @@ public class HoodConstants {
                   .withTelemetryVerbosity(SmartMotorControllerConfig.TelemetryVerbosity.HIGH)
                   // .withDataLogName("HoodMotor") // TODO: Enable data logging once USB stick is
                   // connected
+                  // This flag is read once at startup, before the FMS connects. Match-time
+                  // telemetry is actually turned off in the subsystem's periodic().
                   .withNetworkTables(!DriverStation.isFMSAttached()))
           .withStatorCurrentLimit(Amps.of(30))
           .withSupplyCurrentLimit(Amps.of(30))

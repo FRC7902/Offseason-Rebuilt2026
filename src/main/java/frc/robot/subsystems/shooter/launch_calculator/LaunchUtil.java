@@ -15,8 +15,12 @@ import frc.robot.FieldConstants;
 import frc.robot.subsystems.shooter.turret.TurretSubsystem;
 import frc.robot.subsystems.swervedrive.SwerveDriveSubsystem;
 
+/** Geometry helpers for the launch calculator. */
 public class LaunchUtil {
   // Helpers
+  /**
+   * @return this alliance's passing target on the same half of the field as the robot
+   */
   public static Translation2d getPassingTarget() {
     double robotY = SwerveDriveSubsystem.getInstance().getPose().getTranslation().getY();
     Alliance alliance =
@@ -32,6 +36,10 @@ public class LaunchUtil {
     }
   }
 
+  /**
+   * @param robotPose pose to aim from
+   * @return turret setpoint that points at the hub, including the driver trim
+   */
   public static Angle getTurretAngleToHub(Pose2d robotPose) {
     Angle angleToAllianceHub = getAngleToAllianceHub(robotPose);
     // Turret's zero setpoint faces the back of the robot, i.e. the robot's heading + 180 deg.
@@ -55,6 +63,10 @@ public class LaunchUtil {
     return wrappedAngle;
   }
 
+  /**
+   * @param robotPose pose to aim from
+   * @return turret setpoint that points at the passing target, including the driver trim
+   */
   public static Angle getTurretAngleToPassingTarget(Pose2d robotPose) {
     Angle angleToPassingTarget = getAngleToPassingTarget(robotPose);
     // Turret's zero setpoint faces the back of the robot, i.e. the robot's heading + 180 deg.
@@ -69,6 +81,7 @@ public class LaunchUtil {
     return wrappedAngle;
   }
 
+  /** Field-relative direction from the turret to the passing target. */
   private static Angle getAngleToPassingTarget(Pose2d robotPose) {
     Pose2d turretPose = TurretSubsystem.getPose(robotPose);
     Translation2d passingTarget = getPassingTarget();
@@ -76,6 +89,7 @@ public class LaunchUtil {
     return hubDelta.getAngle().getMeasure();
   }
 
+  /** Field-relative direction from the turret to the hub. */
   private static Angle getAngleToAllianceHub(Pose2d robotPose) {
     Pose2d turretPose = TurretSubsystem.getPose(robotPose);
     Translation2d allianceHub = getAllianceHubTranslation2d();
@@ -83,22 +97,27 @@ public class LaunchUtil {
     return hubDelta.getAngle().getMeasure();
   }
 
+  /** This alliance's hub position; blue if the alliance is unknown. */
   private static Translation2d getAllianceHubTranslation2d() {
-    DriverStation.Alliance alliance = null;
-    if (DriverStation.getAlliance().isPresent()) {
-      alliance = DriverStation.getAlliance().get();
-    }
+    // Single DriverStation read (previously queried twice); no alliance -> blue hub, as before.
+    DriverStation.Alliance alliance = DriverStation.getAlliance().orElse(null);
     if (alliance == DriverStation.Alliance.Red) {
       return FieldConstants.RED_HUB_CENTER;
     }
     return FieldConstants.BLUE_HUB_CENTER;
   }
 
+  /** Absolute value of an angle. */
   private static Angle abs(Angle angle) {
     double deg = angle.in(Degrees);
     return deg < 0 ? Degrees.of(-deg) : angle;
   }
 
+  /**
+   * Converts a target angle into one the turret can reach. Because the travel exceeds one rotation,
+   * some directions have two valid angles; the one closest to the current angle is chosen to avoid
+   * an unnecessary full turn.
+   */
   private static Angle wrapAngle(Angle target, Angle currentAngle) {
     // normalize target angle between min angle and max angle
     Angle normalized = target;
@@ -133,6 +152,14 @@ public class LaunchUtil {
     return best;
   }
 
+  /**
+   * Velocity of a point mounted away from the robot center: the chassis velocity plus the
+   * contribution of rotation at that offset.
+   *
+   * @param velocity field-relative chassis speeds
+   * @param transform offset of the point from the robot center, in the robot frame
+   * @param currentRotation robot heading
+   */
   public static ChassisSpeeds transformVelocity(
       ChassisSpeeds velocity, Translation2d transform, Rotation2d currentRotation) {
     return new ChassisSpeeds(
@@ -147,6 +174,7 @@ public class LaunchUtil {
         velocity.omegaRadiansPerSecond);
   }
 
+  /** Flattens a 3D transform to 2D, keeping only x, y and yaw. */
   public static Transform2d toTransform2d(Transform3d transform3d) {
     Translation3d t = transform3d.getTranslation();
     Rotation3d r = transform3d.getRotation();
@@ -157,6 +185,10 @@ public class LaunchUtil {
     return new Transform2d(translation2d, rotation2d);
   }
 
+  /**
+   * Robot heading that would point an off-center launcher at the target. The calculator computes
+   * this but does not currently use the result.
+   */
   public static Rotation2d getDriveAngleWithLauncherOffset(Pose2d robotPose, Translation2d target) {
     Rotation2d fieldToHubAngle = target.minus(robotPose.getTranslation()).getAngle();
     Rotation2d hubAngle =

@@ -22,6 +22,7 @@ import edu.wpi.first.math.geometry.Translation3d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.units.measure.Angle;
 import edu.wpi.first.units.measure.Distance;
+import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
@@ -37,6 +38,10 @@ import yams.motorcontrollers.SmartMotorController;
 import yams.motorcontrollers.SmartMotorControllerConfig;
 import yams.motorcontrollers.remote.TalonFXWrapper;
 
+/**
+ * The rotating turret that aims the shooter. A CANcoder provides the external position reference,
+ * and the driver can trim the aim with {@link #turretOffset}.
+ */
 public class TurretSubsystem extends SubsystemBase {
   private static TurretSubsystem m_instance;
 
@@ -46,10 +51,18 @@ public class TurretSubsystem extends SubsystemBase {
   private final CANcoder m_cancoder;
   private final Pivot m_turret;
 
+  // Driver trim added to the calculated aim angle.
   public Angle turretOffset;
+
+  // 2D version of the turret mounting position, built once and reused.
+  private static final Transform2d ROBOT_TO_TURRET_2D =
+      new Transform2d(
+          TurretConstants.ROBOT_TO_TURRET.getTranslation().toTranslation2d(),
+          TurretConstants.ROBOT_TO_TURRET.getRotation().toRotation2d());
 
   private TurretSubsystem() {
     m_turretMotor = new TalonFX(TurretConstants.CAN_ID);
+    // CANcoder (CAN ID 6) geared 3:5 to the turret; the zero offset is scaled by the same ratio.
     m_cancoder = new CANcoder(6);
     m_motorConfig =
         TurretConstants.SMC_CONFIG
@@ -62,6 +75,7 @@ public class TurretSubsystem extends SubsystemBase {
     turretOffset = TurretConstants.DEFAULT_OFFSET_ANGLE;
   }
 
+  /** Returns the single instance, creating it on first use. */
   public static TurretSubsystem getInstance() {
     if (m_instance == null) {
       m_instance = new TurretSubsystem();
@@ -87,10 +101,7 @@ public class TurretSubsystem extends SubsystemBase {
    * @return Field-relative pose of the turret mounting point.
    */
   public static Pose2d getPose(Pose2d robotPose) {
-    return robotPose.plus(
-        new Transform2d(
-            TurretConstants.ROBOT_TO_TURRET.getTranslation().toTranslation2d(),
-            TurretConstants.ROBOT_TO_TURRET.getRotation().toRotation2d()));
+    return robotPose.plus(ROBOT_TO_TURRET_2D);
   }
 
   /**
@@ -136,21 +147,21 @@ public class TurretSubsystem extends SubsystemBase {
   }
 
   /**
-   * Moves the turret to a fixed angular setpoint using the closed-loop controller.
+   * Moves the turret to a fixed angle. The motor keeps holding it after the command ends.
    *
-   * @param angle Target turret angle.
-   * @return Command that runs until the turret reaches the target angle within tolerance.
+   * @param angle target turret angle
+   * @return command that ends once the turret is within tolerance
    */
   public Command setAngle(Angle angle) {
     return m_turret.runTo(angle, TurretConstants.TOLERANCE);
   }
 
   /**
-   * Moves the turret to a variable angular setpoint using the closed-loop controller. The target
-   * angle is continuously polled from the supplier, allowing for dynamic aiming.
+   * Like {@link #setAngle(Angle)}, but takes the target from a supplier. The setpoint is read once
+   * when the command starts; for continuous aiming use {@link #setAngleSetpoint(Angle)} every loop.
    *
-   * @param angle
-   * @return Command that runs until the turret reaches the target angle within tolerance.
+   * @param angle source of the target angle
+   * @return command that ends once the turret is within tolerance
    */
   public Command setAngle(Supplier<Angle> angle) {
     return m_turret.runTo(angle, TurretConstants.TOLERANCE);
@@ -165,14 +176,21 @@ public class TurretSubsystem extends SubsystemBase {
     m_turret.setMechanismPositionSetpoint(measure);
   }
 
+  /**
+   * @return measured turret angle
+   */
   public Angle getAngle() {
     return m_turret.getAngle();
   }
 
+  /**
+   * @return active setpoint, or zero if there is none
+   */
   public Angle getAngleSetpoint() {
     return m_turret.getMechanismSetpoint().orElse(Degrees.of(0.0));
   }
 
+  /** 3D pose of the turret for visualization. */
   public Pose3d getPose3d() {
     // Temporarily use setpoint to simulate pose3d instead of measurement (due to
     // YAMS simulation
@@ -244,13 +262,28 @@ public class TurretSubsystem extends SubsystemBase {
     return group.beforeStarting(() -> SignalLogger.start()).finallyDo(() -> SignalLogger.stop());
   }
 
+  /**
+   * @return true if an angle setpoint is active and the turret is within tolerance of it
+   */
   public boolean isAtSetpoint() {
+    return isAtSetpoint(getAngle());
+  }
+
+  /**
+   * Same check as {@link Pivot#isNear(Angle, Angle)} (current angle within tolerance of the
+   * setpoint), but evaluated against an already-read angle so callers that also need the angle
+   * don't refresh the position signal twice, and without allocating a throwaway Trigger.
+   */
+  private boolean isAtSetpoint(Angle currentAngle) {
     return m_turret
         .getMechanismSetpoint()
-        .map(setpoint -> m_turret.isNear(setpoint, TurretConstants.TOLERANCE).getAsBoolean())
+        .map(setpoint -> currentAngle.isNear(setpoint, TurretConstants.TOLERANCE))
         .orElse(false);
   }
 
+  /**
+   * @return distance from the turret to this alliance's hub
+   */
   public Distance getDistanceToHub() {
     return Meters.of(
         getPose()
@@ -261,6 +294,10 @@ public class TurretSubsystem extends SubsystemBase {
                     : FieldConstants.BLUE_HUB_CENTER));
   }
 
+  /**
+   * @param turretPose field pose to measure from
+   * @return distance from that pose to this alliance's hub
+   */
   public Distance getDistanceToHub(Pose2d turretPose) {
     return Meters.of(
         turretPose
@@ -271,38 +308,60 @@ public class TurretSubsystem extends SubsystemBase {
                     : FieldConstants.BLUE_HUB_CENTER));
   }
 
+  /**
+   * @return instant command that adds 2 degrees to the aim trim
+   */
   public Command moveTurretOffsetLeft() {
     return Commands.runOnce(() -> plusTurretOffset(2));
   }
 
+  /**
+   * @return instant command that subtracts 2 degrees from the aim trim
+   */
   public Command moveTurretOffsetRight() {
     return Commands.runOnce(() -> plusTurretOffset(-2));
   }
 
+  /**
+   * @return instant command that restores the default aim trim
+   */
   public Command resetTurretOffset() {
     return Commands.runOnce(() -> turretOffset = TurretConstants.DEFAULT_OFFSET_ANGLE);
   }
 
+  /**
+   * @param measure amount to add to the aim trim, in degrees
+   */
   public void plusTurretOffset(double measure) {
     turretOffset = turretOffset.plus(Degrees.of(measure));
   }
 
+  /** Publishes this mechanism's state to the dashboard. */
   @Override
   public void periodic() {
-    m_turret.updateTelemetry();
+    // Library telemetry is skipped on a real field to save loop time and bandwidth. Checked live
+    // because the FMS is not yet attached when the mechanism configs are built.
+    if (!DriverStation.isFMSAttached()) {
+      m_turret.updateTelemetry();
+    }
+
+    // Read the angle and pose once and use them for all published values.
+    Angle angle = getAngle();
+    Pose2d turretPose = getPose();
 
     SmartDashboard.putNumber("TurretMech/setpoint (deg)", getAngleSetpoint().in(Degrees));
-    SmartDashboard.putNumber("TurretMech/position (deg)", getAngle().in(Degrees));
+    SmartDashboard.putNumber("TurretMech/position (deg)", angle.in(Degrees));
 
-    SmartDashboard.putBoolean("TurretMech/isAtSetpoint", isAtSetpoint());
+    SmartDashboard.putBoolean("TurretMech/isAtSetpoint", isAtSetpoint(angle));
 
-    SmartDashboard.putNumber("TurretMech/turret-pose-x", getPose().getX());
+    SmartDashboard.putNumber("TurretMech/turret-pose-x", turretPose.getX());
 
-    SmartDashboard.putNumber("TurretMech/turret-pose-y", getPose().getY());
+    SmartDashboard.putNumber("TurretMech/turret-pose-y", turretPose.getY());
 
     SmartDashboard.putNumber("TurretMech/turret-offset", turretOffset.in(Degrees));
   }
 
+  /** Advances the physics simulation. */
   @Override
   public void simulationPeriodic() {
     m_turret.simIterate();

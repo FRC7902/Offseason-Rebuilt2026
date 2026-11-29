@@ -16,6 +16,7 @@ import yams.motorcontrollers.SmartMotorControllerConfig;
 import yams.motorcontrollers.SmartMotorControllerConfig.MotorMode;
 import yams.telemetry.SmartMotorControllerTelemetryConfig;
 
+/** Hardware IDs, limits and tuning for the feeder, which pushes fuel into the shooter. */
 public class FeederConstants {
 
   public static final DCMotor MOTOR = DCMotor.getKrakenX60Foc(1);
@@ -28,6 +29,10 @@ public class FeederConstants {
 
   public static final double FEEDING_DUTY_CYCLE = 1.0;
 
+  /**
+   * Motor controller setup: control gains, gearing, current limits and telemetry. The "Sim" gains
+   * are used only in simulation.
+   */
   public static final SmartMotorControllerConfig SMC_CONFIG =
       new SmartMotorControllerConfig()
           .withClosedLoopController(0.00016541, 0, 0) // TODO
@@ -40,6 +45,8 @@ public class FeederConstants {
                   .withTelemetryVerbosity(SmartMotorControllerConfig.TelemetryVerbosity.LOW)
                   // .withDataLogName("FeederMotor") // TODO: Enable data logging once USB stick is
                   // connected
+                  // This flag is read once at startup, before the FMS connects. Match-time
+                  // telemetry is actually turned off in the subsystem's periodic().
                   .withNetworkTables(!DriverStation.isFMSAttached()))
           .withStatorCurrentLimit(Amps.of(40)) // TODO
           .withSupplyCurrentLimit(Amps.of(40)) // TODO

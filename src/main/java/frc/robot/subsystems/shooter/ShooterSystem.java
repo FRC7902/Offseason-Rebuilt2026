@@ -12,6 +12,10 @@ import frc.robot.subsystems.shooter.launch_calculator.LaunchCalculator;
 import frc.robot.subsystems.shooter.turret.TurretConstants;
 import frc.robot.subsystems.shooter.turret.TurretSubsystem;
 
+/**
+ * Coordinates the flywheel, hood and turret. The turret aims continuously by default; the hood and
+ * flywheel only follow the aim solution while shooting.
+ */
 public class ShooterSystem extends SubsystemBase {
   private final FlywheelSubsystem m_flywheel;
   private final HoodSubsystem m_hood;
@@ -22,14 +26,15 @@ public class ShooterSystem extends SubsystemBase {
     m_hood = hood;
     m_turret = turret;
 
+    // Track the target whenever nothing else is using the turret.
     m_turret.setDefaultCommand(aimTurret());
   }
 
   /**
-   * Creates a command that sets the flywheel speed and hood angle based on the current launch
-   * calculator parameters.
+   * Continuously sets the hood angle and flywheel speed from the launch calculator. The turret is
+   * handled by its default command.
    *
-   * @return command that indefinitely aims the shooter and runs the flywheel
+   * @return command that runs until interrupted
    */
   public Command aimAndShoot() {
     final var launchCalculator = LaunchCalculator.getInstance();
@@ -39,6 +44,11 @@ public class ShooterSystem extends SubsystemBase {
         m_flywheel.setVelocity(() -> launchCalculator.getParameters().flywheelSpeed()));
   }
 
+  /**
+   * Shoots with fixed default turret, hood and flywheel settings, ignoring the launch calculator.
+   *
+   * @return command that runs until interrupted
+   */
   public Command manualAimAndShoot() {
     return Commands.parallel(
         // Turret angle is set repeatedly to override the turret's default command
@@ -47,6 +57,9 @@ public class ShooterSystem extends SubsystemBase {
         m_flywheel.setVelocity(FlywheelConstants.DEFAULT_RPM));
   }
 
+  /**
+   * @return command that brings the flywheel to its idle speed, then ends
+   */
   public Command flywheelDefaultSpeed() {
     return m_flywheel.setVelocity(FlywheelConstants.DEFAULT_RPM);
   }
@@ -74,18 +87,25 @@ public class ShooterSystem extends SubsystemBase {
     return m_flywheel.isAtSetpoint() && m_hood.isHoodReadyToShoot() && m_turret.isAtSetpoint();
   }
 
+  /**
+   * @return true if the turret is on target
+   */
   public boolean isTurretReady() {
     return m_turret.isAtSetpoint();
   }
 
+  /**
+   * @return command that spins the flywheel backward at 25% output
+   */
   public Command reverseFlywheel() {
     return m_flywheel.setDutyCycle(-0.25);
   }
 
   /**
-   * Creates a command that stops the flywheel, hood, and turret subsystems.
+   * Returns the shooter to idle: flywheel at its default speed and hood fully lowered. The turret
+   * is not affected and keeps aiming.
    *
-   * @return command that stops all shooter subsystems and runs indefinitely until interrupted
+   * @return command that runs until interrupted
    */
   public Command stop() {
     // TODO: Change behaviour to slow flyweheel down to default speed, and lower hood to safe angle

@@ -26,17 +26,21 @@ import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine.Config;
 import frc.robot.utils.LimelightHelpers;
 import frc.robot.utils.LimelightHelpers.PoseEstimate;
 import java.io.File;
-import java.util.Arrays;
 import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
 import swervelib.SwerveController;
 import swervelib.SwerveDrive;
 import swervelib.SwerveDriveTest;
+import swervelib.SwerveModule;
 import swervelib.math.SwerveMath;
 import swervelib.parser.SwerveDriveConfiguration;
 import swervelib.parser.SwerveParser;
 import swervelib.telemetry.SwerveDriveTelemetry;
 
+/**
+ * The swerve drivetrain. Wraps a YAGSL {@link SwerveDrive}, configures PathPlanner for autonomous
+ * driving and corrects odometry using two Limelight cameras.
+ */
 public class SwerveDriveSubsystem extends SubsystemBase {
   private final SwerveDrive swerveDrive;
 
@@ -44,6 +48,7 @@ public class SwerveDriveSubsystem extends SubsystemBase {
 
   private static final String LIMELIGHT_A_NAME = "limelight-a";
   private static final String LIMELIGHT_B_NAME = "limelight-c";
+  // Driver-selected speed mode.
   private boolean fastMode = false;
 
   /**
@@ -52,6 +57,8 @@ public class SwerveDriveSubsystem extends SubsystemBase {
    * @param directory Directory of swerve drive config files.
    */
   private SwerveDriveSubsystem(File directory) {
+    // Placeholder pose used until an auto or vision provides a better one. blueAlliance is
+    // hard-coded, so the red-side pose is always used.
     boolean blueAlliance = false;
     Pose2d startingPose =
         blueAlliance
@@ -88,18 +95,27 @@ public class SwerveDriveSubsystem extends SubsystemBase {
     // over the internal encoder and push the offsets onto it. Throws warning if not
     // possible
 
+    // Must run after the swerve drive exists, since both depend on it.
     setupPathPlanner();
     setupLimelight();
   }
 
+  /**
+   * @param s true for fast mode, false for normal
+   * @return instant command that selects the drive speed mode
+   */
   public Command setSpeedCommand(boolean s) {
     return Commands.runOnce(() -> fastMode = s);
   }
 
+  /**
+   * @return true if fast mode is selected
+   */
   public boolean getSpeedMode() {
     return fastMode;
   }
 
+  /** Returns the single instance, creating it from deploy/swerve on first use. */
   public static SwerveDriveSubsystem getInstance() {
     if (m_instance == null) {
       m_instance = new SwerveDriveSubsystem(new File(Filesystem.getDeployDirectory(), "swerve"));
@@ -175,6 +191,7 @@ public class SwerveDriveSubsystem extends SubsystemBase {
     CommandScheduler.getInstance().schedule(PathfindingCommand.warmupCommand());
   }
 
+  /** Lets each camera pipeline control its own LEDs. */
   private void setupLimelight() {
     LimelightHelpers.setLEDMode_PipelineControl(LIMELIGHT_A_NAME);
     LimelightHelpers.setLEDMode_PipelineControl(LIMELIGHT_B_NAME);
@@ -209,7 +226,12 @@ public class SwerveDriveSubsystem extends SubsystemBase {
    * @return a Command that centers the modules of the SwerveDrive subsystem
    */
   public Command centerModulesCommand() {
-    return run(() -> Arrays.asList(swerveDrive.getModules()).forEach(it -> it.setAngle(0.0)));
+    return run(
+        () -> {
+          for (SwerveModule module : swerveDrive.getModules()) {
+            module.setAngle(0.0);
+          }
+        });
   }
 
   /**
@@ -568,20 +590,29 @@ public class SwerveDriveSubsystem extends SubsystemBase {
     return swerveDrive;
   }
 
+  /** Feeds both cameras into the pose estimator. */
   private void localize() {
     addLimelightMeasurement(LIMELIGHT_A_NAME);
     addLimelightMeasurement(LIMELIGHT_B_NAME);
   }
 
+  /**
+   * Adds one camera's pose estimate to odometry if it passes the quality filter: average tag
+   * distance under 6 m and at least one tag with ambiguity under 0.6.
+   *
+   * <p>The frame timestamp is not checked, so the same frame can be added again on later loops.
+   */
   private void addLimelightMeasurement(String limelightName) {
     PoseEstimate poseEstimate = LimelightHelpers.getBotPoseEstimate_wpiBlue(limelightName);
-    double minTagAmbiguity =
-        Arrays.stream(poseEstimate.rawFiducials)
-            .mapToDouble(fiducial -> fiducial.ambiguity)
-            .min()
-            .orElse(Double.POSITIVE_INFINITY);
+    // Lowest (best) ambiguity among the visible tags; infinity if none are visible.
+    double minTagAmbiguity = Double.POSITIVE_INFINITY;
+    for (LimelightHelpers.RawFiducial fiducial : poseEstimate.rawFiducials) {
+      minTagAmbiguity = Math.min(minTagAmbiguity, fiducial.ambiguity);
+    }
 
     if (poseEstimate.avgTagDist < 6 && minTagAmbiguity < 0.6) {
+      // Trust x / y less the farther away the tags are. The huge heading deviation makes odometry
+      // effectively ignore the camera's rotation.
       double scalar = SwerveDriveConstants.BASE_STD_DEV * Math.pow(poseEstimate.avgTagDist, 2);
       swerveDrive.setVisionMeasurementStdDevs(VecBuilder.fill(scalar, scalar, 9999999));
       swerveDrive.addVisionMeasurement(poseEstimate.pose, poseEstimate.timestampSeconds);
@@ -594,10 +625,14 @@ public class SwerveDriveSubsystem extends SubsystemBase {
     localize();
   }
 
+  /**
+   * Same as {@link #getFieldVelocity()} (a measured velocity, despite the name). Currently unused.
+   */
   public ChassisSpeeds getFieldSetpointVelocity() {
     return swerveDrive.getFieldVelocity();
   }
 
+  /** Same as {@link #getHeading()}. Currently unused. */
   public Rotation2d getRotation() {
     return swerveDrive.getPose().getRotation();
   }

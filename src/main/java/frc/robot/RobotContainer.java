@@ -34,6 +34,23 @@ import frc.robot.subsystems.swervedrive.SwerveDriveSubsystem;
 import java.util.function.BooleanSupplier;
 import swervelib.SwerveInputStream;
 
+/**
+ * Builds the robot: creates the subsystems, registers the named commands used by PathPlanner autos,
+ * fills the auto chooser and binds the driver controller.
+ *
+ * <p>Driver controls (PS5):
+ *
+ * <ul>
+ *   <li>Left stick: translate. Right stick X: rotate.
+ *   <li>L2: intake. R2: auto-aim and shoot. Both can be held together.
+ *   <li>R1: manual shot with fixed turret, hood and flywheel settings.
+ *   <li>L1: outtake.
+ *   <li>Square / Cross: fast / normal drive speed.
+ *   <li>D-pad left / right: turret aim offset. D-pad up / down: flywheel speed offset.
+ *   <li>Triangle: reset both offsets.
+ *   <li>Options: zero the gyro. Create: hold to center the swerve modules.
+ * </ul>
+ */
 public class RobotContainer {
 
   private final CommandPS5Controller m_driverController;
@@ -49,12 +66,15 @@ public class RobotContainer {
 
   private final SwerveDriveSubsystem m_swerveDriveSubsystem;
 
+  // Shapes a stick axis with a power curve, keeping its sign: finer control near the center, full
+  // speed still available at the edge.
   private double applyDriverTranslationStickCurve(double input) {
     return Math.copySign(
         Math.pow(Math.abs(input), SwerveDriveConstants.DRIVER_TRANSLATION_STICK_CURVE_EXPONENT),
         input);
   }
 
+  // Both axes are negated to convert controller directions into WPILib field directions.
   private double getCurvedDriverLeftX() {
     return applyDriverTranslationStickCurve(-m_driverController.getLeftX());
   }
@@ -63,18 +83,22 @@ public class RobotContainer {
     return applyDriverTranslationStickCurve(-m_driverController.getLeftY());
   }
 
+  // Drive input variants. Each turns stick input into chassis speeds with different scaling.
   SwerveInputStream driveAngularVelocity;
   SwerveInputStream driveFastAngularVelocity;
   SwerveInputStream driveSlowAngularVelocity;
   SwerveInputStream drivePassingSlowAngularVelocity;
   SwerveInputStream driveDirectAngle;
 
+  // Drive commands built from the input streams above.
   Command driveFieldOrientedAngularVelocity;
   ConditionalCommand driveSlowFieldOrientedAngularVelocity;
   Command driveFieldOrientedDirectAngle;
 
+  // 3D mechanism poses for visualization.
   private final StructArrayPublisher<Pose3d> posesPublisher;
 
+  // Autonomous selector shown on the dashboard.
   private final SendableChooser<Command> autoChooser;
 
   public RobotContainer() {
@@ -85,6 +109,8 @@ public class RobotContainer {
      * Swerve drive subsystem and input streams
      */
     m_swerveDriveSubsystem = SwerveDriveSubsystem.getInstance();
+    // Base stream: left stick translates, right stick X sets turn rate. The other streams are
+    // copies of this one with different settings.
     driveAngularVelocity =
         SwerveInputStream.of(
                 m_swerveDriveSubsystem.getSwerveDrive(),
@@ -106,11 +132,14 @@ public class RobotContainer {
             .copy()
             .scaleTranslation(SwerveDriveConstants.PASSING_SLOW_MODE_TRANSLATION_SCALE)
             .scaleRotation(SwerveDriveConstants.PASSING_SLOW_MODE_ROTATION_SCALE);
+    // Alternative scheme where the right stick points at a target heading. Not bound to any button.
     driveDirectAngle =
         driveAngularVelocity
             .copy()
             .withControllerHeadingAxis(m_driverController::getRightX, m_driverController::getRightY)
             .headingWhile(true);
+    // Default teleop drive. The speed mode is read every loop, so Square / Cross take effect
+    // immediately.
     driveFieldOrientedAngularVelocity =
         m_swerveDriveSubsystem.driveFieldOriented(
             () ->
@@ -118,6 +147,8 @@ public class RobotContainer {
                     ? driveFastAngularVelocity.get()
                     : driveAngularVelocity.get());
 
+    // Slowed driving used while shooting. Passing allows more speed than hub shots. The choice is
+    // made when the command starts, not continuously.
     driveSlowFieldOrientedAngularVelocity =
         new ConditionalCommand(
             m_swerveDriveSubsystem.driveFieldOriented(drivePassingSlowAngularVelocity),
@@ -138,6 +169,7 @@ public class RobotContainer {
     // Include DriverStation data in the log
     // DriverStation.startDataLog(DataLogManager.getLog());
 
+    // Mechanism subsystems, plus the "system" classes that coordinate several of them.
     m_linearIntakeSubsystem = LinearIntakeSubsystem.getInstance();
     m_hoodSubsystem = HoodSubsystem.getInstance();
     m_turretSubsystem = TurretSubsystem.getInstance();
@@ -157,6 +189,8 @@ public class RobotContainer {
             HoodSubsystem.getInstance(),
             TurretSubsystem.getInstance());
 
+    // Commands that PathPlanner autos refer to by name. The names must match the .auto files, and
+    // they must be registered before the auto chooser is built.
     NamedCommands.registerCommand("extendAndIntake", m_intakeSystem.extendAndIntake());
     NamedCommands.registerCommand("stopIntake", m_intakeSystem.stop());
     NamedCommands.registerCommand("feedFuel", m_indexerSystem.feedFuel());
@@ -165,6 +199,7 @@ public class RobotContainer {
     NamedCommands.registerCommand("stopShooter", m_shooterSystem.stop());
     NamedCommands.registerCommand("shuffleFeed", shuffleAndFeedFuel());
 
+    // Lists every auto found in the deploy directory.
     autoChooser = AutoBuilder.buildAutoChooser();
     SmartDashboard.putData("Auto Chooser", autoChooser);
     autoChooser.setDefaultOption("Do Nothing", Commands.none());
@@ -172,20 +207,40 @@ public class RobotContainer {
     configureBindings();
   }
 
+  /**
+   * @return command that brings the flywheel to its default speed, then ends
+   */
   public Command setFlywheelDefaultSpeed() {
     return m_shooterSystem.flywheelDefaultSpeed();
   }
 
+  /**
+   * Feeds fuel to the shooter while shuffling the intake to push fuel inward. The intake rollers
+   * are stopped.
+   *
+   * @return command that runs until interrupted
+   */
   public Command shuffleAndFeedFuel() {
     return Commands.parallel(
         m_intakeSystem.getShuffleCommand().alongWith(m_indexerSystem.feedFuel()),
         IntakeRollerSubsystem.getInstance().stop());
   }
 
+  /**
+   * Connects the driver controller to commands.
+   *
+   * <p>onTrue starts a command once when the condition becomes true. whileTrue also cancels it when
+   * the condition becomes false.
+   *
+   * <p>Registration order matters: if two bindings fire in the same loop and need the same
+   * subsystem, the one registered later wins. Manual shoot relies on this, so do not reorder these
+   * blocks.
+   */
   private void configureBindings() {
 
     m_swerveDriveSubsystem.setDefaultCommand(driveFieldOrientedAngularVelocity);
 
+    // L2 and R2 are analog, so convert them into pressed / not pressed.
     BooleanSupplier isL2PastThreshold =
         () -> m_driverController.getL2Axis() > Constants.DRIVER_CONTROLLER_TRIGGER_THRESHOLD;
     BooleanSupplier isR2PastThreshold =
@@ -199,6 +254,7 @@ public class RobotContainer {
         .onTrue((Commands.runOnce(m_swerveDriveSubsystem::zeroGyroWithAlliance)));
     m_driverController.create().whileTrue(m_swerveDriveSubsystem.centerModulesCommand());
 
+    // ---- Auto-aim shooting: the four combinations of L2 (intake) and R2 (shoot) ----
     // Neither intake button nor shoot button is pressed
     intakeTrigger
         .negate()
@@ -214,6 +270,9 @@ public class RobotContainer {
         .onTrue(m_shooterSystem.aimAndShoot()) // Aim and shoot
         .onTrue(
             Commands.sequence(
+                // Wait until it is safe to feed, with a timeout so a missed tolerance cannot block
+                // the shot. Passing waits for the whole shooter (up to 2 s); hub shots only wait
+                // for the turret (up to 1 s).
                 new ConditionalCommand(
                     Commands.waitUntil(m_shooterSystem::isShooterReady).withTimeout(2),
                     Commands.waitUntil(m_shooterSystem::isTurretReady).withTimeout(1),
@@ -245,7 +304,7 @@ public class RobotContainer {
                 m_indexerSystem.feedFuel())) // Feed fuel to shooter
         .whileTrue(driveSlowFieldOrientedAngularVelocity);
 
-    // Manual Shoot Button Bindings
+    // ---- Manual shooting: combinations of L2 (intake) and R1, only while R2 is released ----
     Trigger manualShootTrigger = m_driverController.R1();
 
     // Neither intake button nor manual shoot button is pressed
@@ -283,6 +342,7 @@ public class RobotContainer {
         .onTrue(m_indexerSystem.feedFuel()) // Feed fuel to shooter
         .whileTrue(driveSlowFieldOrientedAngularVelocity);
 
+    // ---- Outtake (L1) ----
     Trigger outtakeTrigger = m_driverController.L1();
 
     outtakeTrigger
@@ -299,12 +359,13 @@ public class RobotContainer {
     // m_driverController.povLeft().whileTrue(m_swerveDriveSubsystem.driveLeft());
     // m_driverController.povRight().whileTrue(m_swerveDriveSubsystem.driveRight());
 
-    // Turret manual offset adjustment
+    // Driver trim for the turret aim (left / right) and flywheel speed (up / down).
     m_driverController.povLeft().onTrue(m_turretSubsystem.moveTurretOffsetLeft());
     m_driverController.povRight().onTrue(m_turretSubsystem.moveTurretOffsetRight());
     m_driverController.povUp().onTrue(m_flywheelSubsystem.increaseFlywheelOffsetSpeed());
     m_driverController.povDown().onTrue(m_flywheelSubsystem.decreaseFlywheelOffsetSpeed());
 
+    // Drive speed: Square = fast, Cross = normal.
     m_driverController.square().onTrue(m_swerveDriveSubsystem.setSpeedCommand(true));
     m_driverController.cross().onTrue(m_swerveDriveSubsystem.setSpeedCommand(false));
 
@@ -314,10 +375,17 @@ public class RobotContainer {
         .onTrue(m_flywheelSubsystem.resetFlywheelOffset());
   }
 
+  /**
+   * @return the autonomous routine currently selected on the dashboard
+   */
   public Command getAutonomousCommand() {
     return autoChooser.getSelected();
   }
 
+  /**
+   * Publishes the 3D pose of each moving mechanism. The array order must match the component order
+   * in the visualizer; the final empty pose is a placeholder.
+   */
   public void publishComponentPoses() {
     Pose3d turretPose = m_turretSubsystem.getPose3d();
     Pose3d hoodPose = m_hoodSubsystem.getPose3d(turretPose);
@@ -326,6 +394,10 @@ public class RobotContainer {
     posesPublisher.set(new Pose3d[] {linearIntakePose, turretPose, hoodPose, new Pose3d()});
   }
 
+  /**
+   * Sets the linear intake encoder from whichever limit switch is pressed. Does nothing if none is.
+   * Not currently called (see the TODO in Robot).
+   */
   public void calibrateLinearIntakePosition() {
     boolean leftExtended = m_linearIntakeSubsystem.getLeftExtendedLimitSwitch();
     boolean rightExtended = m_linearIntakeSubsystem.getRightExtendedLimitSwitch();
@@ -339,6 +411,9 @@ public class RobotContainer {
     }
   }
 
+  /**
+   * @return command that puts the intake, shooter and indexer into their idle states
+   */
   public Command stopAllSubsystems() {
     return Commands.parallel(
         Commands.sequence(

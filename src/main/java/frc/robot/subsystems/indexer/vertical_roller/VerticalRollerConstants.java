@@ -16,6 +16,7 @@ import yams.motorcontrollers.SmartMotorControllerConfig;
 import yams.motorcontrollers.SmartMotorControllerConfig.MotorMode;
 import yams.telemetry.SmartMotorControllerTelemetryConfig;
 
+/** Hardware IDs, limits and tuning for the vertical roller. */
 public class VerticalRollerConstants {
   public static final DCMotor MOTOR = DCMotor.getNEO(1);
   public static final int CAN_ID = 34;
@@ -31,6 +32,10 @@ public class VerticalRollerConstants {
   public static final double OUTTAKE_DUTY_CYCLE = 0.40;
   public static final double STORING_DUTY_CYCLE = 0.40;
 
+  /**
+   * Motor controller setup: control gains, gearing, current limits and telemetry. The "Sim" gains
+   * are used only in simulation.
+   */
   public static final SmartMotorControllerConfig SMC_CONFIG =
       new SmartMotorControllerConfig()
           .withClosedLoopController(0.00016541, 0, 0) // TODO
@@ -43,6 +48,8 @@ public class VerticalRollerConstants {
                   .withTelemetryVerbosity(SmartMotorControllerConfig.TelemetryVerbosity.LOW)
                   // .withDataLogName("VerticalRollerMotor") // TODO: Enable data logging once USB
                   // stick is connected
+                  // This flag is read once at startup, before the FMS connects. Match-time
+                  // telemetry is actually turned off in the subsystem's periodic().
                   .withNetworkTables(!DriverStation.isFMSAttached()))
           .withStatorCurrentLimit(Amps.of(20))
           .withMotorInverted(false)

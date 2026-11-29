@@ -15,6 +15,7 @@ import yams.motorcontrollers.SmartMotorControllerConfig;
 import yams.motorcontrollers.SmartMotorControllerConfig.MotorMode;
 import yams.telemetry.SmartMotorControllerTelemetryConfig;
 
+/** Hardware IDs, limits and tuning for the indexer belt (two motors). */
 public class IndexerBeltConstants {
 
   public static final DCMotor LEADER_MOTOR = DCMotor.getKrakenX44Foc(1);
@@ -31,6 +32,10 @@ public class IndexerBeltConstants {
   public static final double FEEDING_DUTY_CYCLE = 1.0;
   public static final double STORING_DUTY_CYCLE = 0.05;
 
+  /**
+   * Motor controller setup: control gains, gearing, current limits and telemetry. The "Sim" gains
+   * are used only in simulation.
+   */
   public static final SmartMotorControllerConfig LEADER_SMC_CONFIG =
       new SmartMotorControllerConfig()
           .withClosedLoopController(0.0, 0, 0) // TODO
@@ -43,6 +48,8 @@ public class IndexerBeltConstants {
                   .withTelemetryVerbosity(SmartMotorControllerConfig.TelemetryVerbosity.LOW)
                   // .withDataLogName("IndexerBeltMotor") // TODO: Enable data logging once USB
                   // stick is connected
+                  // This flag is read once at startup, before the FMS connects. Match-time
+                  // telemetry is actually turned off in the subsystem's periodic().
                   .withNetworkTables(!DriverStation.isFMSAttached()))
           .withStatorCurrentLimit(Amps.of(60)) // TODO
           .withSupplyCurrentLimit(Amps.of(60)) // TODO
@@ -52,6 +59,7 @@ public class IndexerBeltConstants {
           .withFeedforward(new SimpleMotorFeedforward(0.35, 0.217, 0))
           .withSimFeedforward(new SimpleMotorFeedforward(0.0102, 0.21, 0));
 
+  // Same as the leader, but spinning the opposite way.
   public static final SmartMotorControllerConfig FOLLOWER_SMC_CONFIG =
       LEADER_SMC_CONFIG.clone().withMotorInverted(true); // TODO
 

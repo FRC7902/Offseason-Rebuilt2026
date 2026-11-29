@@ -1,7 +1,6 @@
 package frc.robot.subsystems.shooter.launch_calculator;
 
 import static edu.wpi.first.units.Units.Degrees;
-import static edu.wpi.first.units.Units.Meters;
 import static edu.wpi.first.units.Units.RPM;
 import static frc.robot.subsystems.shooter.launch_calculator.LaunchConstants.flywheelSpeedMap;
 import static frc.robot.subsystems.shooter.launch_calculator.LaunchConstants.hoodAngleMap;
@@ -20,14 +19,15 @@ import static frc.robot.subsystems.shooter.launch_calculator.LaunchUtil.transfor
 
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
+import edu.wpi.first.math.geometry.Transform2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.geometry.Twist2d;
+import edu.wpi.first.math.interpolation.InterpolatingDoubleTreeMap;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.networktables.StructPublisher;
 import edu.wpi.first.units.measure.Angle;
 import edu.wpi.first.units.measure.AngularVelocity;
-import edu.wpi.first.units.measure.Distance;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import frc.robot.FieldConstants;
@@ -35,15 +35,29 @@ import frc.robot.subsystems.shooter.flywheel.FlywheelSubsystem;
 import frc.robot.subsystems.shooter.turret.TurretSubsystem;
 import frc.robot.subsystems.swervedrive.SwerveDriveSubsystem;
 
+/**
+ * Works out how to aim: turret angle, hood angle and flywheel speed for the current robot position
+ * and motion.
+ *
+ * <p>On the alliance wall side of its hub the robot targets the hub; past the hub it switches to
+ * passing. The result is cached for one loop (see {@link #clearLaunchingParameters()}).
+ */
 public class LaunchCalculator {
   private static LaunchCalculator m_instance;
 
   private LaunchCalculator() {}
 
+  // Written below but not currently read.
   private Angle lastHoodAngle;
   private Rotation2d lastDriveAngle;
 
+  // Kept for publishing in simulation.
   private Pose2d lastLookaheadRobotPose = new Pose2d();
+
+  // Constant launcher offsets, derived once instead of on every calculation.
+  private static final Transform2d ROBOT_TO_LAUNCHER_2D = toTransform2d(robotToLauncher);
+  private static final Translation2d ROBOT_TO_LAUNCHER_TRANSLATION_2D =
+      robotToLauncher.getTranslation().toTranslation2d();
 
   private final StructPublisher<Pose2d> lookaheadRobotPosePublisher =
       NetworkTableInstance.getDefault()
@@ -57,6 +71,15 @@ public class LaunchCalculator {
     return m_instance;
   }
 
+  /**
+   * One aiming solution.
+   *
+   * @param turretAngle turret setpoint
+   * @param hoodAngle hood setpoint
+   * @param flywheelSpeed flywheel setpoint, including the driver trim
+   * @param timeOfFlight estimated flight time in seconds
+   * @param passing true if passing, false if shooting at the hub
+   */
   public record LaunchingParameters(
       Angle turretAngle,
       Angle hoodAngle,
@@ -74,66 +97,69 @@ public class LaunchCalculator {
   //   return timeOfFlightMap.get(maxDist);
   // }
 
+  /** Returns this loop's aiming solution, calculating it on the first call of the loop. */
   public LaunchingParameters getParameters() {
     if (latestParameters != null) {
       return latestParameters;
     }
 
-    Pose2d estimatedPose = SwerveDriveSubsystem.getInstance().getPose();
-    boolean alliance = SwerveDriveSubsystem.getInstance().isRedAlliance();
+    final SwerveDriveSubsystem swerve = SwerveDriveSubsystem.getInstance();
+
+    // Step 1: read the robot state once, so every step below uses the same values.
+    final Pose2d currentPose = swerve.getPose();
+    final Rotation2d robotAngle = currentPose.getRotation();
+    boolean alliance = swerve.isRedAlliance();
+    // Pass when the robot is on the field side of its own hub.
     boolean passing =
         (alliance)
-            ? (estimatedPose.getX() < FieldConstants.RED_HUB_CENTER.getX())
-            : (estimatedPose.getX() > FieldConstants.BLUE_HUB_CENTER.getX());
-    ChassisSpeeds robotRelativeVelocity = SwerveDriveSubsystem.getInstance().getRobotVelocity();
-    estimatedPose =
-        estimatedPose.exp(
+            ? (currentPose.getX() < FieldConstants.RED_HUB_CENTER.getX())
+            : (currentPose.getX() > FieldConstants.BLUE_HUB_CENTER.getX());
+    final Translation2d allianceHub =
+        alliance ? FieldConstants.RED_HUB_CENTER : FieldConstants.BLUE_HUB_CENTER;
+    ChassisSpeeds robotRelativeVelocity = swerve.getRobotVelocity();
+    // Step 2: predict where the robot will be after the system's response delay.
+    Pose2d estimatedPose =
+        currentPose.exp(
             new Twist2d(
                 robotRelativeVelocity.vxMetersPerSecond * phaseDelay,
                 robotRelativeVelocity.vyMetersPerSecond * phaseDelay,
                 robotRelativeVelocity.omegaRadiansPerSecond * phaseDelay));
-    Translation2d target =
-        passing
-            ? getPassingTarget()
-            : alliance ? FieldConstants.RED_HUB_CENTER : FieldConstants.BLUE_HUB_CENTER;
+    // Step 3: pick the target and find the launcher position relative to it.
+    Translation2d target = passing ? getPassingTarget() : allianceHub;
     Pose2d launcherPosition = TurretSubsystem.getPose(estimatedPose);
-    Distance launcherToTargetDistance =
-        TurretSubsystem.getInstance().getDistanceToHub(launcherPosition);
+    final Translation2d launcherTranslation = launcherPosition.getTranslation();
+    double launcherToTargetDistance = launcherTranslation.getDistance(target);
 
-    var robotVelocity = SwerveDriveSubsystem.getInstance().getFieldSetpointVelocity();
-    var robotAngle = SwerveDriveSubsystem.getInstance().getRotation();
+    // Step 4: launcher velocity on the field. The measured velocity is robot-relative, so rotate it
+    // by the heading. Outside autonomous, also add the effect of robot rotation on the launcher.
+    var robotVelocity = ChassisSpeeds.fromRobotRelativeSpeeds(robotRelativeVelocity, robotAngle);
     ChassisSpeeds launcherVelocity =
         DriverStation.isAutonomous()
             ? robotVelocity
-            : transformVelocity(
-                robotVelocity, robotToLauncher.getTranslation().toTranslation2d(), robotAngle);
-    double timeOfFlight =
-        passing
-            ? passingTimeOfFlightMap.get(launcherToTargetDistance.in(Meters))
-            : timeOfFlightMap.get(launcherToTargetDistance.in(Meters));
-    Pose2d lookaheadPose = launcherPosition;
-    Distance lookaheadLauncherToTargetDistance = launcherToTargetDistance;
-    SmartDashboard.putNumber("launcherToTargetDistance", launcherToTargetDistance.in(Meters));
+            : transformVelocity(robotVelocity, ROBOT_TO_LAUNCHER_TRANSLATION_2D, robotAngle);
+    final InterpolatingDoubleTreeMap tofMap = passing ? passingTimeOfFlightMap : timeOfFlightMap;
+    double timeOfFlight = 0.0;
+    Translation2d lookaheadTranslation = launcherTranslation;
+    double lookaheadLauncherToTargetDistance = launcherToTargetDistance;
+    SmartDashboard.putNumber("launcherToTargetDistance", launcherToTargetDistance);
 
+    // Step 5: lead the target. The fuel inherits the launcher's velocity, so shift the launch point
+    // by velocity times flight time. Flight time depends on distance, so repeat until the estimate
+    // settles.
     for (int i = 0; i < 10; i++) {
-      timeOfFlight =
-          passing
-              ? passingTimeOfFlightMap.get(lookaheadLauncherToTargetDistance.in(Meters))
-              : timeOfFlightMap.get(lookaheadLauncherToTargetDistance.in(Meters));
+      timeOfFlight = tofMap.get(lookaheadLauncherToTargetDistance);
       double effectiveTOF = timeOfFlight;
       double offsetX =
           launcherVelocity.vxMetersPerSecond * effectiveTOF * LaunchConstants.lookaheadMultiplier;
       double offsetY =
           launcherVelocity.vyMetersPerSecond * effectiveTOF * LaunchConstants.lookaheadMultiplier;
-      lookaheadPose =
-          new Pose2d(
-              launcherPosition.getTranslation().plus(new Translation2d(offsetX, offsetY)),
-              launcherPosition.getRotation());
-      lookaheadLauncherToTargetDistance =
-          TurretSubsystem.getInstance().getDistanceToHub(lookaheadPose);
+      lookaheadTranslation = launcherTranslation.plus(new Translation2d(offsetX, offsetY));
+      lookaheadLauncherToTargetDistance = lookaheadTranslation.getDistance(target);
     }
+    Pose2d lookaheadPose = new Pose2d(lookaheadTranslation, launcherPosition.getRotation());
 
-    Pose2d lookaheadRobotPose = lookaheadPose.transformBy(toTransform2d(robotToLauncher));
+    // Step 6: turn the shifted launch point into turret, hood and flywheel setpoints.
+    Pose2d lookaheadRobotPose = lookaheadPose.transformBy(ROBOT_TO_LAUNCHER_2D);
     lastLookaheadRobotPose = lookaheadRobotPose;
     Rotation2d driveAngle = getDriveAngleWithLauncherOffset(lookaheadRobotPose, target);
 
@@ -142,14 +168,16 @@ public class LaunchCalculator {
             ? getTurretAngleToPassingTarget(lookaheadRobotPose)
             : getTurretAngleToHub(lookaheadRobotPose));
 
+    // Empirical correction: subtract up to fudgeFactor degrees, scaled by the cosine of the
+    // robot-relative direction between target and turret.
     Angle cosineFudgeFactor =
         Degrees.of(
             Math.cos(
-                    TurretSubsystem.getPose(SwerveDriveSubsystem.getInstance().getPose())
+                    TurretSubsystem.getPose(currentPose)
                         .getTranslation()
                         .minus(target)
                         .getAngle()
-                        .minus(SwerveDriveSubsystem.getInstance().getRotation())
+                        .minus(robotAngle)
                         .getRadians())
                 * LaunchConstants.fudgeFactor);
 
@@ -157,8 +185,8 @@ public class LaunchCalculator {
 
     Angle hoodAngle =
         (passing
-            ? Degrees.of(passingHoodAngleMap.get(lookaheadLauncherToTargetDistance.in(Meters)))
-            : Degrees.of(hoodAngleMap.get(lookaheadLauncherToTargetDistance.in(Meters))));
+            ? Degrees.of(passingHoodAngleMap.get(lookaheadLauncherToTargetDistance))
+            : Degrees.of(hoodAngleMap.get(lookaheadLauncherToTargetDistance)));
 
     // Angle hoodAngle = Degrees.of(hoodAngleMap.get(lookaheadLauncherToTargetDistance.in(Meters)));
 
@@ -167,8 +195,8 @@ public class LaunchCalculator {
 
     AngularVelocity flywheelVelocity =
         (passing
-                ? RPM.of(passingFlywheelSpeedMap.get(lookaheadLauncherToTargetDistance.in(Meters)))
-                : RPM.of(flywheelSpeedMap.get(lookaheadLauncherToTargetDistance.in(Meters))))
+                ? RPM.of(passingFlywheelSpeedMap.get(lookaheadLauncherToTargetDistance))
+                : RPM.of(flywheelSpeedMap.get(lookaheadLauncherToTargetDistance)))
             .plus(FlywheelSubsystem.getInstance().flywheelOffset);
 
     // AngularVelocity flywheelVelocity =
@@ -179,10 +207,12 @@ public class LaunchCalculator {
     return latestParameters;
   }
 
+  /** Discards the cached solution. Called once at the end of every loop. */
   public void clearLaunchingParameters() {
     latestParameters = null;
   }
 
+  /** Publishes the lead-compensated pose, for visualization. */
   public void publishLookaheadRobotPose() {
     lookaheadRobotPosePublisher.set(lastLookaheadRobotPose);
   }

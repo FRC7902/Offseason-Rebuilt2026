@@ -9,6 +9,7 @@ import com.ctre.phoenix6.SignalLogger;
 import com.ctre.phoenix6.controls.VoltageOut;
 import com.ctre.phoenix6.hardware.TalonFX;
 import edu.wpi.first.units.measure.AngularVelocity;
+import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
@@ -20,6 +21,10 @@ import yams.motorcontrollers.SmartMotorController;
 import yams.motorcontrollers.SmartMotorControllerConfig;
 import yams.motorcontrollers.remote.TalonFXWrapper;
 
+/**
+ * The shooter flywheel: a leader and a follower motor. The driver can trim the target speed with
+ * {@link #flywheelOffset}.
+ */
 public class FlywheelSubsystem extends SubsystemBase {
   private static FlywheelSubsystem m_instance;
 
@@ -31,6 +36,7 @@ public class FlywheelSubsystem extends SubsystemBase {
   private final SmartMotorController m_followerMotor;
   private final FlyWheel m_flywheel;
 
+  // Driver trim added to the calculated shot speed.
   public AngularVelocity flywheelOffset;
 
   private FlywheelSubsystem() {
@@ -38,6 +44,7 @@ public class FlywheelSubsystem extends SubsystemBase {
     m_flywheelFollowerMotor = new TalonFX(FlywheelConstants.FOLLOWER_CAN_ID);
     m_leaderMotorConfig = FlywheelConstants.LEADER_SMC_CONFIG.withSubsystem(this);
     m_followerMotorConfig = FlywheelConstants.FOLLOWER_SMC_CONFIG.withSubsystem(this);
+    // The follower must be created first so it can be attached to the leader's config.
     m_followerMotor =
         new TalonFXWrapper(
             m_flywheelFollowerMotor, FlywheelConstants.FOLLOWER_MOTOR, m_followerMotorConfig);
@@ -50,6 +57,7 @@ public class FlywheelSubsystem extends SubsystemBase {
     flywheelOffset = FlywheelConstants.DEFAULT_OFFSET_RPM;
   }
 
+  /** Returns the single instance, creating it on first use. */
   public static FlywheelSubsystem getInstance() {
     if (m_instance == null) {
       m_instance = new FlywheelSubsystem();
@@ -77,11 +85,11 @@ public class FlywheelSubsystem extends SubsystemBase {
   }
 
   /**
-   * Runs the flywheel at a fixed target velocity. The closed-loop controller and feedforward
-   * maintain this speed continuously until the command ends.
+   * Closed-loop speed control of the flywheel. The motor keeps holding the speed after the command
+   * ends.
    *
-   * @param speed Desired angular velocity at the flywheel (after gearing).
-   * @return A command that holds the given speed while scheduled.
+   * @param speed target speed after gearing
+   * @return command that ends once the speed is within tolerance
    */
   public Command setVelocity(AngularVelocity speed) {
     return m_flywheel.runTo(speed, FlywheelConstants.TOLERANCE);
@@ -210,41 +218,76 @@ public class FlywheelSubsystem extends SubsystemBase {
     return group.beforeStarting(() -> SignalLogger.start()).finallyDo(() -> SignalLogger.stop());
   }
 
+  /**
+   * @return true if a speed setpoint is active and the flywheel is within tolerance of it
+   */
   public boolean isAtSetpoint() {
+    return isAtSetpoint(getVelocity());
+  }
+
+  /**
+   * Same check as {@link FlyWheel#isNear(AngularVelocity, AngularVelocity)} (current speed within
+   * tolerance of the setpoint), but evaluated against an already-read speed so callers that also
+   * need the speed don't refresh the velocity signal twice, and without allocating a throwaway
+   * Trigger.
+   */
+  private boolean isAtSetpoint(AngularVelocity currentVelocity) {
     return m_flywheel
         .getMechanismSetpointVelocity()
-        .map(setpoint -> m_flywheel.isNear(setpoint, FlywheelConstants.TOLERANCE).getAsBoolean())
+        .map(setpoint -> currentVelocity.isNear(setpoint, FlywheelConstants.TOLERANCE))
         .orElse(false);
   }
 
+  /**
+   * @return instant command that raises the speed trim by 50 RPM
+   */
   public Command increaseFlywheelOffsetSpeed() {
     return Commands.runOnce(() -> plusFlywheelOffset(50));
   }
 
+  /**
+   * @return instant command that lowers the speed trim by 50 RPM
+   */
   public Command decreaseFlywheelOffsetSpeed() {
     return Commands.runOnce(() -> plusFlywheelOffset(-50));
   }
 
+  /**
+   * @return instant command that restores the default speed trim
+   */
   public Command resetFlywheelOffset() {
     return Commands.runOnce(() -> flywheelOffset = FlywheelConstants.DEFAULT_OFFSET_RPM);
   }
 
+  /**
+   * @param measure amount to add to the speed trim, in RPM
+   */
   public void plusFlywheelOffset(double measure) {
     flywheelOffset = flywheelOffset.plus(RPM.of(measure));
   }
 
+  /** Publishes this mechanism's state to the dashboard. */
   @Override
   public void periodic() {
-    m_flywheel.updateTelemetry();
+    // Library telemetry is skipped on a real field to save loop time and bandwidth. Checked live
+    // because the FMS is not yet attached when the mechanism configs are built.
+    if (!DriverStation.isFMSAttached()) {
+      m_flywheel.updateTelemetry();
+    }
+
+    // Read the velocity once and use it for both published values.
+    AngularVelocity velocity = getVelocity();
 
     SmartDashboard.putNumber("ShooterFlywheelMech/setpoint (RPM)", getVelocitySetpoint().in(RPM));
-    SmartDashboard.putNumber("ShooterFlywheelMech/velocity (RPM)", getVelocity().in(RPM));
+    SmartDashboard.putNumber("ShooterFlywheelMech/velocity (RPM)", velocity.in(RPM));
 
-    SmartDashboard.putBoolean("ShooterFlywheelMech/isAtSetpoint", isAtSetpoint());
+    SmartDashboard.putBoolean("ShooterFlywheelMech/isAtSetpoint", isAtSetpoint(velocity));
     SmartDashboard.putNumber(
+        // Note: baseUnitMagnitude() is in radians per second, despite the RPM label.
         "ShooterFlywheelMech/flywheelOffset (RPM)", flywheelOffset.baseUnitMagnitude());
   }
 
+  /** Advances the physics simulation. */
   @Override
   public void simulationPeriodic() {
     m_flywheel.simIterate();

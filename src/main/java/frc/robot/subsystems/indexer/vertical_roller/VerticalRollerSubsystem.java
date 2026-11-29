@@ -5,6 +5,7 @@ import static edu.wpi.first.units.Units.RPM;
 import com.revrobotics.spark.SparkLowLevel.MotorType;
 import com.revrobotics.spark.SparkMax;
 import edu.wpi.first.units.measure.AngularVelocity;
+import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
@@ -14,6 +15,7 @@ import yams.motorcontrollers.SmartMotorController;
 import yams.motorcontrollers.SmartMotorControllerConfig;
 import yams.motorcontrollers.local.SparkWrapper;
 
+/** The vertical roller in the indexer, driven by a NEO on a SPARK MAX. */
 public class VerticalRollerSubsystem extends SubsystemBase {
   private static VerticalRollerSubsystem m_instance;
 
@@ -29,6 +31,7 @@ public class VerticalRollerSubsystem extends SubsystemBase {
     m_verticalRoller = new FlyWheel(VerticalRollerConstants.FLY_WHEEL_CONFIG, m_motor);
   }
 
+  /** Returns the single instance, creating it on first use. */
   public static VerticalRollerSubsystem getInstance() {
     if (m_instance == null) {
       m_instance = new VerticalRollerSubsystem();
@@ -52,12 +55,11 @@ public class VerticalRollerSubsystem extends SubsystemBase {
   }
 
   /**
-   * Runs the vertical roller at a fixed target velocity. The closed-loop controller and feedforward
-   * maintain this speed continuously until the command ends.
+   * Closed-loop speed control of the vertical roller. The motor keeps holding the speed after the
+   * command ends.
    *
-   * @param speed Desired angular velocity at the vertical roller (after gearing).
-   * @return A command that runs until the vertical roller reaches the target speed within
-   *     tolerance.
+   * @param speed target speed after gearing
+   * @return command that ends once the speed is within tolerance
    */
   public Command setVelocity(AngularVelocity speed) {
     return m_verticalRoller.runTo(speed, VerticalRollerConstants.TOLERANCE);
@@ -74,12 +76,11 @@ public class VerticalRollerSubsystem extends SubsystemBase {
   }
 
   /**
-   * Supplier-based velocity command, suitable for joystick-driven or dashboard-driven speed control
-   * where the setpoint changes each loop iteration.
+   * Like {@link #setVelocity(AngularVelocity)}, but takes the target from a supplier. The setpoint
+   * is read once when the command starts; it is not tracked continuously.
    *
-   * @param speed Supplier of the desired angular velocity.
-   * @return A command that runs until the vertical roller reaches the target speed setpoint. The
-   *     setpoint is continuously polled from the supplier, allowing for dynamic speed changes.
+   * @param speed source of the target speed
+   * @return command that ends once the speed is within tolerance
    */
   public Command setVelocity(Supplier<AngularVelocity> speed) {
     return m_verticalRoller.runTo(speed, VerticalRollerConstants.TOLERANCE);
@@ -105,14 +106,20 @@ public class VerticalRollerSubsystem extends SubsystemBase {
     return this.runOnce(() -> m_motor.stopClosedLoopController()).andThen(setDutyCycle(0));
   }
 
+  /** Publishes this mechanism's state to the dashboard. */
   @Override
   public void periodic() {
-    m_verticalRoller.updateTelemetry();
+    // Library telemetry is skipped on a real field to save loop time and bandwidth. Checked live
+    // because the FMS is not yet attached when the mechanism configs are built.
+    if (!DriverStation.isFMSAttached()) {
+      m_verticalRoller.updateTelemetry();
+    }
 
     SmartDashboard.putNumber("VerticalRollerMech/setpoint (RPM)", getVelocitySetpoint().in(RPM));
     SmartDashboard.putNumber("VerticalRollerMech/velocity (RPM)", getVelocity().in(RPM));
   }
 
+  /** Advances the physics simulation. */
   @Override
   public void simulationPeriodic() {
     m_verticalRoller.simIterate();

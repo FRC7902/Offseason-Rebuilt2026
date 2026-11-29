@@ -6,6 +6,7 @@ package frc.robot;
 
 import edu.wpi.first.wpilibj.RobotBase;
 
+/** Program entry point. Robot logic belongs in {@link Robot}, not here. */
 public final class Main {
   private Main() {}
 

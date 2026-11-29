@@ -12,6 +12,7 @@ import edu.wpi.first.math.geometry.Rotation3d;
 import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.units.Units;
 import edu.wpi.first.units.measure.Angle;
+import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
@@ -25,6 +26,7 @@ import yams.motorcontrollers.SmartMotorController;
 import yams.motorcontrollers.SmartMotorControllerConfig;
 import yams.motorcontrollers.remote.TalonFXWrapper;
 
+/** The adjustable hood that sets the launch angle. It is automatically lowered under the trench. */
 public class HoodSubsystem extends SubsystemBase {
   private static HoodSubsystem m_instance;
 
@@ -40,6 +42,7 @@ public class HoodSubsystem extends SubsystemBase {
     m_hood = new Arm(HoodConstants.ARM_CONFIG, m_motor);
   }
 
+  /** Returns the single instance, creating it on first use. */
   public static HoodSubsystem getInstance() {
     if (m_instance == null) {
       m_instance = new HoodSubsystem();
@@ -160,21 +163,44 @@ public class HoodSubsystem extends SubsystemBase {
     return group.beforeStarting(() -> SignalLogger.start()).finallyDo(() -> SignalLogger.stop());
   }
 
+  /**
+   * @return true if an angle setpoint is active and the hood is within tolerance of it
+   */
   public boolean isAtSetpoint() {
+    return isAtSetpoint(getAngle());
+  }
+
+  /**
+   * Same check as {@link Arm#isNear(Angle, Angle)} (current angle within tolerance of the
+   * setpoint), but evaluated against an already-read angle so callers that also need the angle
+   * don't refresh the position signal twice, and without allocating a throwaway Trigger.
+   */
+  private boolean isAtSetpoint(Angle currentAngle) {
     return m_hood
         .getMechanismSetpoint()
-        .map(setpoint -> m_hood.isNear(setpoint, HoodConstants.TOLERANCE).getAsBoolean())
+        .map(setpoint -> currentAngle.isNear(setpoint, HoodConstants.TOLERANCE))
         .orElse(false);
   }
 
+  /**
+   * @return measured hood angle
+   */
   public Angle getAngle() {
     return m_hood.getAngle();
   }
 
+  /**
+   * @return active setpoint, or the minimum angle if there is none
+   */
   public Angle getAngleSetpoint() {
     return m_hood.getMechanismSetpoint().orElse(HoodConstants.MIN_ANGLE);
   }
 
+  /**
+   * 3D pose of the hood for visualization, mounted on the turret.
+   *
+   * @param turretPose current 3D pose of the turret
+   */
   public Pose3d getPose3d(Pose3d turretPose) {
     return turretPose.transformBy(
         new Transform3d(
@@ -184,13 +210,21 @@ public class HoodSubsystem extends SubsystemBase {
             new Rotation3d(0.0, getAngle().minus(HoodConstants.MIN_ANGLE).in(Units.Radians), 0.0)));
   }
 
+  /**
+   * @return true if the hood is on target and not forced down by the trench zone
+   */
   public boolean isHoodReadyToShoot() {
     return isAtSetpoint() && !isInTrenchSafetyZone();
   }
 
+  /** Publishes this mechanism's state to the dashboard. */
   @Override
   public void periodic() {
-    m_hood.updateTelemetry();
+    // Library telemetry is skipped on a real field to save loop time and bandwidth. Checked live
+    // because the FMS is not yet attached when the mechanism configs are built.
+    if (!DriverStation.isFMSAttached()) {
+      m_hood.updateTelemetry();
+    }
 
     // Backstop for when no command is actively driving the hood (e.g. a setpoint left over from
     // before the robot entered the zone, or the hood never having been commanded this match).
@@ -202,13 +236,17 @@ public class HoodSubsystem extends SubsystemBase {
       m_hood.setMechanismPositionSetpoint(HoodConstants.MIN_ANGLE);
     }
 
-    SmartDashboard.putNumber("HoodMech/setpoint (deg)", getAngleSetpoint().in(Degrees));
-    SmartDashboard.putNumber("HoodMech/position (deg)", getAngle().in(Degrees));
+    // Read the angle once and use it for both published values.
+    Angle angle = getAngle();
 
-    SmartDashboard.putBoolean("HoodMech/isAtSetpoint", isAtSetpoint());
+    SmartDashboard.putNumber("HoodMech/setpoint (deg)", getAngleSetpoint().in(Degrees));
+    SmartDashboard.putNumber("HoodMech/position (deg)", angle.in(Degrees));
+
+    SmartDashboard.putBoolean("HoodMech/isAtSetpoint", isAtSetpoint(angle));
     SmartDashboard.putBoolean("HoodMech/isInTrenchSafetyZone", inTrenchSafetyZone);
   }
 
+  /** Advances the physics simulation. */
   @Override
   public void simulationPeriodic() {
     m_hood.simIterate();

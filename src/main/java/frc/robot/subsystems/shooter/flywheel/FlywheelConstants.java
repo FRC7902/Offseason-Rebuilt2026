@@ -17,6 +17,7 @@ import yams.motorcontrollers.SmartMotorControllerConfig;
 import yams.motorcontrollers.SmartMotorControllerConfig.MotorMode;
 import yams.telemetry.SmartMotorControllerTelemetryConfig;
 
+/** Hardware IDs, limits and tuning for the shooter flywheel (two motors). */
 public class FlywheelConstants {
 
   public static final DCMotor LEADER_MOTOR = DCMotor.getKrakenX60Foc(1);
@@ -25,11 +26,17 @@ public class FlywheelConstants {
   public static final int FOLLOWER_CAN_ID = 25;
 
   public static final AngularVelocity MAX_RPM = RPM.of(5785); // TODO
+  // Idle speed between shots, also used for manual shots.
   public static final AngularVelocity DEFAULT_RPM = RPM.of(1700);
   public static final AngularVelocity DEFAULT_OFFSET_RPM = RPM.of(0);
 
+  // Maximum error that still counts as at speed.
   public static final AngularVelocity TOLERANCE = RPM.of(100);
 
+  /**
+   * Motor controller setup: control gains, gearing, current limits and telemetry. The "Sim" gains
+   * are used only in simulation.
+   */
   public static final SmartMotorControllerConfig LEADER_SMC_CONFIG =
       new SmartMotorControllerConfig()
           .withClosedLoopController(1.2, 0, 0.25)
@@ -42,6 +49,8 @@ public class FlywheelConstants {
                   .withTelemetryVerbosity(SmartMotorControllerConfig.TelemetryVerbosity.HIGH)
                   // .withDataLogName("ShooterFlywheelMotor") // TODO: Enable data logging once USB
                   // stick is connected
+                  // This flag is read once at startup, before the FMS connects. Match-time
+                  // telemetry is actually turned off in the subsystem's periodic().
                   .withNetworkTables(!DriverStation.isFMSAttached()))
           .withStatorCurrentLimit(Amps.of(80)) // TODO
           .withSupplyCurrentLimit(Amps.of(30)) // TODO
@@ -52,6 +61,7 @@ public class FlywheelConstants {
           .withSimFeedforward(new SimpleMotorFeedforward(0.0102, 0.12269, 0))
           .withMomentOfInertia(Inches.of(4), Pounds.of(1));
 
+  // Same as the leader, but spinning the opposite way.
   public static final SmartMotorControllerConfig FOLLOWER_SMC_CONFIG =
       LEADER_SMC_CONFIG.clone().withMotorInverted(true);
 

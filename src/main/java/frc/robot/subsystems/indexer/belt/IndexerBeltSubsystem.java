@@ -7,6 +7,7 @@ import com.ctre.phoenix6.SignalLogger;
 import com.ctre.phoenix6.controls.VoltageOut;
 import com.ctre.phoenix6.hardware.TalonFX;
 import edu.wpi.first.units.measure.AngularVelocity;
+import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
@@ -18,6 +19,7 @@ import yams.motorcontrollers.SmartMotorController;
 import yams.motorcontrollers.SmartMotorControllerConfig;
 import yams.motorcontrollers.remote.TalonFXWrapper;
 
+/** The belt that moves fuel through the indexer. Two motors driven together. */
 public class IndexerBeltSubsystem extends SubsystemBase {
   private static IndexerBeltSubsystem m_instance;
 
@@ -45,6 +47,7 @@ public class IndexerBeltSubsystem extends SubsystemBase {
     m_indexerBelt = new FlyWheel(IndexerBeltConstants.FLY_WHEEL_CONFIG, m_leaderMotor);
   }
 
+  /** Returns the single instance, creating it on first use. */
   public static IndexerBeltSubsystem getInstance() {
     if (m_instance == null) {
       m_instance = new IndexerBeltSubsystem();
@@ -72,11 +75,11 @@ public class IndexerBeltSubsystem extends SubsystemBase {
   }
 
   /**
-   * Runs the indexer belt at a fixed target velocity. The closed-loop controller and feedforward
-   * maintain this speed continuously until the command ends.
+   * Closed-loop speed control of the indexer belt. The motor keeps holding the speed after the
+   * command ends.
    *
-   * @param speed Desired angular velocity at the indexer belt (after gearing).
-   * @return A command that holds the given speed while scheduled.
+   * @param speed target speed after gearing
+   * @return command that ends once the speed is within tolerance
    */
   public Command setVelocity(AngularVelocity speed) {
     return m_indexerBelt.runTo(speed, IndexerBeltConstants.TOLERANCE);
@@ -106,11 +109,11 @@ public class IndexerBeltSubsystem extends SubsystemBase {
   }
 
   /**
-   * Supplier-based velocity command, suitable for joystick-driven or dashboard-driven speed control
-   * where the setpoint changes each loop iteration.
+   * Like {@link #setVelocity(AngularVelocity)}, but takes the target from a supplier. The setpoint
+   * is read once when the command starts; it is not tracked continuously.
    *
-   * @param speed Supplier of the desired angular velocity.
-   * @return A command that continuously polls the supplier and updates the setpoint.
+   * @param speed source of the target speed
+   * @return command that ends once the speed is within tolerance
    */
   public Command setVelocity(Supplier<AngularVelocity> speed) {
     return m_indexerBelt.runTo(speed, IndexerBeltConstants.TOLERANCE);
@@ -204,14 +207,20 @@ public class IndexerBeltSubsystem extends SubsystemBase {
     return group.beforeStarting(() -> SignalLogger.start()).finallyDo(() -> SignalLogger.stop());
   }
 
+  /** Publishes this mechanism's state to the dashboard. */
   @Override
   public void periodic() {
-    m_indexerBelt.updateTelemetry();
+    // Library telemetry is skipped on a real field to save loop time and bandwidth. Checked live
+    // because the FMS is not yet attached when the mechanism configs are built.
+    if (!DriverStation.isFMSAttached()) {
+      m_indexerBelt.updateTelemetry();
+    }
 
     SmartDashboard.putNumber("IndexerBeltMech/setpoint (RPM)", getVelocitySetpoint().in(RPM));
     SmartDashboard.putNumber("IndexerBeltMech/velocity (RPM)", getVelocity().in(RPM));
   }
 
+  /** Advances the physics simulation. */
   @Override
   public void simulationPeriodic() {
     m_indexerBelt.simIterate();

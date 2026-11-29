@@ -11,6 +11,7 @@ import frc.robot.subsystems.intake.roller.IntakeRollerSubsystem;
 import java.util.Arrays;
 import java.util.function.BooleanSupplier;
 
+/** Coordinates the linear intake (extension) and the intake roller. */
 public class IntakeSystem extends SubsystemBase {
   private final LinearIntakeSubsystem m_linearIntake;
   private final IntakeRollerSubsystem m_intakeRoller;
@@ -30,10 +31,9 @@ public class IntakeSystem extends SubsystemBase {
   }
 
   /**
-   * Creates a command that extends the linear intake to its fully extended setpoint while running
-   * the intake rollers.
+   * Extends the intake fully while running the rollers inward.
    *
-   * @return command that runs until the linear intake is fully extended
+   * @return command that ends once fully extended; the rollers keep running
    */
   public Command extendAndIntake() {
     return Commands.parallel(
@@ -41,6 +41,11 @@ public class IntakeSystem extends SubsystemBase {
         m_intakeRoller.setSpeed(IntakeRollerConstants.INTAKE_DUTY_CYCLE));
   }
 
+  /**
+   * Extends the intake fully while running the rollers outward.
+   *
+   * @return command that ends once fully extended; the rollers keep running
+   */
   public Command extendAndOuttake() {
     return Commands.parallel(
         m_linearIntake.setHeight(LinearIntakeConstants.FULLY_EXTENDED),
@@ -48,16 +53,19 @@ public class IntakeSystem extends SubsystemBase {
   }
 
   /**
-   * Creates a command that retracts the linear intake to the midpoint setpoint, then stops the
-   * intake rollers once midpoint is reached.
+   * Pulls the intake back to the midpoint, then stops the rollers.
    *
-   * @return command that runs until the linear intake is retracted and the rollers are stopped
+   * @return command that ends after the rollers are stopped
    */
   public Command stop() {
     return Commands.sequence(
         m_linearIntake.setHeight(LinearIntakeConstants.MIDPOINT_DISTANCE), m_intakeRoller.stop());
   }
 
+  /**
+   * Moves through each height in order. Each step has a timeout so a blocked carriage cannot stall
+   * the sequence.
+   */
   private Command createSetpointSequence(Distance[] setpoints) {
     return Commands.sequence(
         Arrays.stream(setpoints)
@@ -85,6 +93,7 @@ public class IntakeSystem extends SubsystemBase {
     Command repeatingShuffle =
         createSetpointSequence(LinearIntakeConstants.REPEATING_SHUFFLE_DISTANCES);
 
+    // These are checked each time a new cycle starts, using the current height.
     BooleanSupplier isAtLeastHalf =
         () -> m_linearIntake.getHeight().gte(LinearIntakeConstants.MIDPOINT_DISTANCE);
 

@@ -6,15 +6,23 @@ import edu.wpi.first.math.util.Units;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Field geometry in meters, using the WPILib blue-origin coordinate system: x runs from the blue
+ * alliance wall toward the red wall, y runs across the field.
+ */
 public final class FieldConstants {
   public static final double FIELD_WIDTH = 8.069;
   public static final double FIELD_LENGTH = 16.541;
 
+  // Currently unused.
   public static final Translation2d AUTO_AIM_OFFSET = new Translation2d(0.0, 0.0);
 
+  // Hub centers: the targets for scoring shots.
   public static final Translation2d BLUE_HUB_CENTER = new Translation2d(4.6187614, 4.0345);
   public static final Translation2d RED_HUB_CENTER = new Translation2d(11.9087646, 4.0345);
 
+  // Passing targets, halfway between the blue wall and a hub's x position (offset by the red hub x
+  // for red). "Up" is the high-y half of the field, "down" the low-y half.
   public static final Translation2d PASSING_UP_BLUE =
       new Translation2d(4.6187614 / 2, 8.069 * 0.75);
   public static final Translation2d PASSING_DOWN_BLUE =
@@ -24,9 +32,11 @@ public final class FieldConstants {
   public static final Translation2d PASSING_DOWN_RED =
       new Translation2d(11.9087646 + 4.6187614 / 2, 8.069 * 0.25);
 
+  // Hub dimensions (currently unused).
   public static final double HUB_HEIGHT = Units.inchesToMeters(72.0);
   public static final double HUB_WIDTH = Units.inchesToMeters(47.0);
 
+  // X position of each alliance starting line (currently unused).
   public static final double BLUE_STARTING_LINE_X = 4.0218614;
   public static final double RED_STARTING_LINE_X = 12.519177399999998;
 
@@ -39,6 +49,7 @@ public final class FieldConstants {
   // aligned with the trench in X and extends at least as far, keeping the zone conservative.
   private static final double TRENCH_SAFETY_ZONE_LENGTH = Units.inchesToMeters(44.4);
 
+  /** Builds one safety zone, centered on a hub's x position and spanning the given y range. */
   private static Rectangle2d trenchSafetyZone(
       double hubCenterX, double nearWallY, double farWallY) {
     return new Rectangle2d(
@@ -70,6 +81,7 @@ public final class FieldConstants {
     return false;
   }
 
+  /** Positions of the fuel staged in the middle of the field. Currently unused. */
   public static final List<Translation2d> FUEL_LOCATIONS =
       new ArrayList<>(
           List.of(

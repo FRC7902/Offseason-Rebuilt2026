@@ -14,6 +14,7 @@ import edu.wpi.first.math.geometry.Rotation3d;
 import edu.wpi.first.math.geometry.Translation3d;
 import edu.wpi.first.units.measure.Distance;
 import edu.wpi.first.wpilibj.DigitalInput;
+import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
@@ -26,6 +27,10 @@ import yams.motorcontrollers.SmartMotorController;
 import yams.motorcontrollers.SmartMotorControllerConfig;
 import yams.motorcontrollers.remote.TalonFXWrapper;
 
+/**
+ * The sliding carriage that extends the intake, controlled as a YAMS elevator, with a limit switch
+ * at each end of travel on both sides.
+ */
 public class LinearIntakeSubsystem extends SubsystemBase {
   private static LinearIntakeSubsystem m_instance;
 
@@ -64,6 +69,8 @@ public class LinearIntakeSubsystem extends SubsystemBase {
     m_leftRetractedTrigger = new Trigger(this::getLeftRetractedLimitSwitch);
     m_rightRetractedTrigger = new Trigger(this::getRightRetractedLimitSwitch);
 
+    // Re-zero the encoder whenever a limit switch is newly pressed. The switches are still marked
+    // as untested.
     m_leftExtendedTrigger.onTrue(Commands.runOnce(this::setEncoderPositionExtended));
     m_rightExtendedTrigger.onTrue(Commands.runOnce(this::setEncoderPositionExtended));
     m_leftRetractedTrigger.onTrue(Commands.runOnce(this::setEncoderPositionRetracted));
@@ -89,23 +96,22 @@ public class LinearIntakeSubsystem extends SubsystemBase {
   }
 
   /**
-   * Closed-loop height command. Profiles to the target using the trapezoidal constraints defined in
-   * motorConfig, then holds the carriage at that height via the PID controller.
+   * Closed-loop move following the trapezoidal motion profile. The motor keeps holding the height
+   * after the command ends.
    *
-   * @param height Target carriage height in meters, clamped by soft limits [0, 2 m].
-   * @return Command that runs until the carriage reaches the target height within the tolerance
+   * @param height target height, within the soft limits
+   * @return command that ends once the carriage is within tolerance
    */
   public Command setHeight(Distance height) {
     return m_linearIntake.runTo(height, LinearIntakeConstants.TOLERANCE);
   }
 
   /**
-   * Supplier-based closed-loop height command. Profiles to the target using the trapezoidal
-   * constraints defined in motorConfig, then holds the carriage at that height via the PID
-   * controller.
+   * Like {@link #setHeight(Distance)}, but takes the target from a supplier. The setpoint is read
+   * once when the command starts; it is not tracked continuously.
    *
-   * @param heightSupplier
-   * @return Command that runs until the carriage reaches the target height within the tolerance
+   * @param heightSupplier source of the target height
+   * @return command that ends once the carriage is within tolerance
    */
   public Command setHeight(Supplier<Distance> heightSupplier) {
     return m_linearIntake.runTo(heightSupplier, LinearIntakeConstants.TOLERANCE);
@@ -133,6 +139,7 @@ public class LinearIntakeSubsystem extends SubsystemBase {
         .orElse(Meters.zero());
   }
 
+  /** 3D pose of the carriage for visualization, along its tilted line of travel. */
   public Pose3d getPose3d() {
     double angle = Math.toRadians(LinearIntakeConstants.MECHANISM_ANGLE.in(Degrees));
     double distance = LinearIntakeConstants.FULLY_EXTENDED.in(Meters) - getHeight().in(Meters);
@@ -204,6 +211,7 @@ public class LinearIntakeSubsystem extends SubsystemBase {
     return group.beforeStarting(() -> SignalLogger.start()).finallyDo(() -> SignalLogger.stop());
   }
 
+  /** Raw limit switch readings. */
   public boolean getLeftExtendedLimitSwitch() {
     return m_leftExtendedLimitSwitch.get();
   }
@@ -220,25 +228,37 @@ public class LinearIntakeSubsystem extends SubsystemBase {
     return m_rightRetractedLimitSwitch.get();
   }
 
+  /**
+   * @return true if either extended switch reads true
+   */
   public boolean getExtendedLimitSwitch() {
     return getLeftExtendedLimitSwitch() || getRightExtendedLimitSwitch();
   }
 
+  /**
+   * @return true if either retracted switch reads true
+   */
   public boolean getRetractedLimitSwitch() {
     return getLeftRetractedLimitSwitch() || getRightRetractedLimitSwitch();
   }
 
+  /** Declares the current position to be fully extended. */
   public void setEncoderPositionExtended() {
     m_motor.setEncoderPosition(LinearIntakeConstants.FULLY_EXTENDED);
   }
 
+  /** Declares the current position to be fully retracted. */
   public void setEncoderPositionRetracted() {
     m_motor.setEncoderPosition(LinearIntakeConstants.FULLY_RETRACTED);
   }
 
   @Override
   public void periodic() {
-    m_linearIntake.updateTelemetry();
+    // Library telemetry is skipped on a real field to save loop time and bandwidth. Checked live
+    // because the FMS is not yet attached when the mechanism configs are built.
+    if (!DriverStation.isFMSAttached()) {
+      m_linearIntake.updateTelemetry();
+    }
 
     SmartDashboard.putNumber("LinearIntakeMech/setpoint (m)", getHeightSetpoint().in(Meters));
     SmartDashboard.putNumber("LinearIntakeMech/position (m)", getHeight().in(Meters));

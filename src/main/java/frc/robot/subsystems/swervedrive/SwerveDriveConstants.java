@@ -6,18 +6,23 @@ import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.util.Units;
 import edu.wpi.first.units.measure.Angle;
 
+/** Drivetrain tuning values. Hardware configuration lives in deploy/swerve/*.json. */
 public final class SwerveDriveConstants {
+  // Top chassis speed in m/s.
   public static final double MAX_SPEED = Units.feetToMeters(18); // TODO: tune max value
 
+  // Translation speed as a fraction of the maximum.
   public static final double NORMAL_SPEED_MULTIPLIER = 0.55;
   public static final double FAST_SPEED_MULTIPLIER = 1.0;
 
+  // Stick shaping, and speed fractions used while shooting at the hub or passing.
   public static final double DRIVER_TRANSLATION_STICK_CURVE_EXPONENT = 2.0;
   public static final double SLOW_MODE_TRANSLATION_SCALE = 0.20;
   public static final double SLOW_MODE_ROTATION_SCALE = 0.20;
   public static final double PASSING_SLOW_MODE_TRANSLATION_SCALE = 0.40;
   public static final double PASSING_SLOW_MODE_ROTATION_SCALE = 0.40;
 
+  // Auto-aim tuning (currently unused).
   public static final double AUTO_AIM_VELOCITY_COMPENSATION_FACTOR = 1.2; // TODO
   public static final Angle AUTO_AIM_ANGLE_TARGET_ERROR = Degrees.of(2.5);
   public static final Angle AUTO_AIM_SHOOTER_READY_FEEDING_ANGLE_TARGET_ERROR = Degrees.of(5);
@@ -28,6 +33,7 @@ public final class SwerveDriveConstants {
   // still be considered "in the alliance zone" for the purposes of auto-aiming.
   public static final double ALLIANCE_ZONE_TOLERANCE_TO_STARTING_LINE = 0.1281386;
 
+  // Feeding targets (currently unused; passing uses the targets in FieldConstants).
   public static final Translation2d BLUE_LEFT_FEEDING_TARGET =
       new Translation2d(0.567625 + 0.5, 6.05175);
   public static final Translation2d BLUE_RIGHT_FEEDING_TARGET =
@@ -37,5 +43,7 @@ public final class SwerveDriveConstants {
   public static final Translation2d RED_RIGHT_FEEDING_TARGET =
       new Translation2d(15.973375 - 0.5, 6.05175);
 
+  // Vision trust: x / y standard deviation is this times the tag distance squared. Larger values
+  // make odometry rely less on the camera.
   public static final double BASE_STD_DEV = 0.5;
 }

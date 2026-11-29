@@ -7,6 +7,7 @@ import com.ctre.phoenix6.SignalLogger;
 import com.ctre.phoenix6.controls.VoltageOut;
 import com.ctre.phoenix6.hardware.TalonFX;
 import edu.wpi.first.units.measure.AngularVelocity;
+import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
@@ -18,6 +19,7 @@ import yams.motorcontrollers.SmartMotorController;
 import yams.motorcontrollers.SmartMotorControllerConfig;
 import yams.motorcontrollers.remote.TalonFXWrapper;
 
+/** The powered rollers forming the hopper floor. Its speed is also used to detect jams. */
 public class RollerFloorSubsystem extends SubsystemBase {
   private static RollerFloorSubsystem m_instance;
 
@@ -33,6 +35,7 @@ public class RollerFloorSubsystem extends SubsystemBase {
     m_rollerFloor = new FlyWheel(RollerFloorConstants.FLY_WHEEL_CONFIG, m_motor);
   }
 
+  /** Returns the single instance, creating it on first use. */
   public static RollerFloorSubsystem getInstance() {
     if (m_instance == null) {
       m_instance = new RollerFloorSubsystem();
@@ -56,11 +59,11 @@ public class RollerFloorSubsystem extends SubsystemBase {
   }
 
   /**
-   * Runs the roller floor at a fixed target velocity. The closed-loop controller and feedforward
-   * maintain this speed continuously until the command ends.
+   * Closed-loop speed control of the roller floor. The motor keeps holding the speed after the
+   * command ends.
    *
-   * @param speed Desired angular velocity at the roller floor (after gearing).
-   * @return A command that runs until the roller floor reaches the target speed within tolerance.
+   * @param speed target speed after gearing
+   * @return command that ends once the speed is within tolerance
    */
   public Command setVelocity(AngularVelocity speed) {
     return m_rollerFloor.runTo(speed, RollerFloorConstants.TOLERANCE);
@@ -77,12 +80,11 @@ public class RollerFloorSubsystem extends SubsystemBase {
   }
 
   /**
-   * Supplier-based velocity command, suitable for joystick-driven or dashboard-driven speed control
-   * where the setpoint changes each loop iteration.
+   * Like {@link #setVelocity(AngularVelocity)}, but takes the target from a supplier. The setpoint
+   * is read once when the command starts; it is not tracked continuously.
    *
-   * @param speed Supplier of the desired angular velocity.
-   * @return A command that runs until the roller floor reaches the target speed setpoint. The
-   *     setpoint is continuously polled from the supplier, allowing for dynamic speed changes.
+   * @param speed source of the target speed
+   * @return command that ends once the speed is within tolerance
    */
   public Command setVelocity(Supplier<AngularVelocity> speed) {
     return m_rollerFloor.runTo(speed, RollerFloorConstants.TOLERANCE);
@@ -161,14 +163,20 @@ public class RollerFloorSubsystem extends SubsystemBase {
     return group.beforeStarting(() -> SignalLogger.start()).finallyDo(() -> SignalLogger.stop());
   }
 
+  /** Publishes this mechanism's state to the dashboard. */
   @Override
   public void periodic() {
-    m_rollerFloor.updateTelemetry();
+    // Library telemetry is skipped on a real field to save loop time and bandwidth. Checked live
+    // because the FMS is not yet attached when the mechanism configs are built.
+    if (!DriverStation.isFMSAttached()) {
+      m_rollerFloor.updateTelemetry();
+    }
 
     SmartDashboard.putNumber("RollerFloorMech/setpoint (RPM)", getVelocitySetpoint().in(RPM));
     SmartDashboard.putNumber("RollerFloorMech/velocity (RPM)", getVelocity().in(RPM));
   }
 
+  /** Advances the physics simulation. */
   @Override
   public void simulationPeriodic() {
     m_rollerFloor.simIterate();

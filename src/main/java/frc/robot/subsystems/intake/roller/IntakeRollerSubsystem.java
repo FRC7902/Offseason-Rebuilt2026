@@ -9,10 +9,11 @@ import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 
+/** The roller that pulls fuel into the robot. Runs open-loop on a single TalonFX. */
 public class IntakeRollerSubsystem extends SubsystemBase {
   private static IntakeRollerSubsystem m_instance;
 
-  /** PWM motor controller for the intake. */
+  /** Intake roller motor controller. */
   private final TalonFX m_rollerMotor;
 
   private final CurrentLimitsConfigs m_currentLimits = new CurrentLimitsConfigs();
@@ -23,13 +24,13 @@ public class IntakeRollerSubsystem extends SubsystemBase {
 
     TalonFXConfiguration toConfigure = new TalonFXConfiguration();
     m_currentLimits
-        .withSupplyCurrentLowerLimit(Amps.of(40)) // Default limit of 70 A
-        .withSupplyCurrentLimit(Amps.of(40)) // Reduce the limit to 40 A if we've limited to 70 A...
-        .withSupplyCurrentLimitEnable(true); // And enable it
+        .withSupplyCurrentLowerLimit(Amps.of(40)) // level the limit drops to if the draw stays high
+        .withSupplyCurrentLimit(Amps.of(40)) // supply current limit
+        .withSupplyCurrentLimitEnable(true); // enable the supply limit
 
     m_currentLimits
-        .withStatorCurrentLimit(Amps.of(40)) // Limit stator current to 120 A
-        .withStatorCurrentLimitEnable(true); // And enable it
+        .withStatorCurrentLimit(Amps.of(40)) // stator current limit
+        .withStatorCurrentLimitEnable(true); // enable the stator limit
 
     toConfigure.CurrentLimits = m_currentLimits;
 
@@ -44,15 +45,18 @@ public class IntakeRollerSubsystem extends SubsystemBase {
   }
 
   /**
-   * Sets the intake motor speed.
+   * Sets the roller output. The motor keeps running after the command ends.
    *
-   * @param speed the desired motor output (-1.0 to 1.0)
+   * @param speed motor output from -1.0 to 1.0
+   * @return instant command that applies the output
    */
   public Command setSpeed(double speed) {
     return this.runOnce(() -> m_rollerMotor.set(speed));
   }
 
-  /** Stops the intake motor. */
+  /**
+   * @return instant command that stops the roller
+   */
   public Command stop() {
     return this.runOnce(() -> m_rollerMotor.stopMotor());
   }

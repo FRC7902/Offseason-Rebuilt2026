@@ -6,6 +6,10 @@ import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.math.interpolation.InterpolatingDoubleTreeMap;
 import frc.robot.subsystems.shooter.hood.HoodConstants;
 
+/**
+ * Shooting calibration. The lookup tables are keyed by distance to the target in meters, and values
+ * between entries are linearly interpolated (and clamped at the ends).
+ */
 public class LaunchConstants {
 
   // TODO: Fill in robotToLauncher
@@ -14,19 +18,22 @@ public class LaunchConstants {
   // TODO: Requires actual values
   public static final double minDist = 0.1;
   public static final double maxDist = 5;
+  // Seconds of system delay to predict ahead.
   public static final double phaseDelay = 0.03;
 
+  // Scales the motion lead; 1.0 would apply the full theoretical amount.
   public static final double lookaheadMultiplier = 0.9;
 
+  // Maximum size, in degrees, of the empirical turret angle correction.
   public static final double fudgeFactor = 7;
 
-  // Hub shooting maps
+  // Hub shots: hood angle (degrees), flywheel speed (RPM), flight time (s).
   public static final InterpolatingDoubleTreeMap hoodAngleMap = new InterpolatingDoubleTreeMap();
   public static final InterpolatingDoubleTreeMap flywheelSpeedMap =
       new InterpolatingDoubleTreeMap();
   public static final InterpolatingDoubleTreeMap timeOfFlightMap = new InterpolatingDoubleTreeMap();
 
-  // Passing Maps
+  // Passing: the same three quantities.
   public static final InterpolatingDoubleTreeMap passingHoodAngleMap =
       new InterpolatingDoubleTreeMap();
   public static final InterpolatingDoubleTreeMap passingFlywheelSpeedMap =
